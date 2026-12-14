@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
-import { Bot, Cloud, Database, Eye, EyeOff, Info, KeyRound, LogIn, LogOut, Palette, RotateCcw, Upload, User } from 'lucide-react'
+import { Bot, Cloud, Database, Download, Eye, EyeOff, Info, KeyRound, LogIn, LogOut, Palette, RotateCcw, Upload, User, Zap } from 'lucide-react'
 import { APP } from '@/data/app'
+import { APP_VERSION, APP_BUILD } from '@/version'
+import { APK_URL, buscarActualizacion, type InfoRelease } from '@/services/actualizador'
 import { leer, guardar, descargarRespaldo, importarRespaldo, contarClaves } from '@/core/storage/almacenamiento'
 import { respaldarNube, restaurarNube } from '@/core/sync/sync'
 import { preguntarIA } from '@/core/ai/claude'
@@ -9,13 +11,13 @@ import { useAuth } from '@/core/auth/useAuth'
 import { useToast } from '@/components/ui/Toast'
 import { Boton } from '@/components/ui/Boton'
 import { firebaseConfigurado } from '@/services/firebase'
-import { plataformaActual, vibrar } from '@/core/natives/plataforma'
+import { plataformaActual, vibrar, abrirURL } from '@/core/natives/plataforma'
 import { AJUSTES_POR_DEFECTO, type Ajustes, type Tema } from '@/types'
 
 // ═══════════════════════════════════════════════════════════
 // ⚙️ AJUSTES — el panel de control de PowerTrack:
 // IA (BYO token — la clave del escáner de medidor) · tema ·
-// respaldo/import · sync nube · sesión.
+// respaldo/import · sync nube · sesión · actualizaciones.
 // ═══════════════════════════════════════════════════════════
 
 export function AjustesView() {
@@ -26,6 +28,9 @@ export function AjustesView() {
   const [verToken, setVerToken] = useState(false)
   const [probandoIA, setProbandoIA] = useState(false)
   const [sincronizando, setSincronizando] = useState(false)
+  const [buscandoActual, setBuscandoActual] = useState(false)
+  const [nuevaVersion, setNuevaVersion] = useState<InfoRelease | null>(null)
+  const [estadoBusqueda, setEstadoBusqueda] = useState<'' | 'ultima' | 'error'>('')
   const inputArchivo = useRef<HTMLInputElement>(null)
 
   function actualizar(parcial: Partial<Ajustes>) {
@@ -103,6 +108,36 @@ export function AjustesView() {
     } finally {
       setSincronizando(false)
     }
+  }
+
+  // ⚡ v1.0.2 — búsqueda manual de actualizaciones (GitHub Releases)
+  async function buscarVersion() {
+    vibrar()
+    setBuscandoActual(true)
+    setEstadoBusqueda('')
+    try {
+      const r = await buscarActualizacion(APP_BUILD)
+      if (r.estado === 'disponible') {
+        setNuevaVersion(r.actual)
+        mostrar(`Nueva build ${r.actual.build} disponible — bajala abajo`, 'ok', 3500)
+      } else if (r.estado === 'actualizada') {
+        setNuevaVersion(null)
+        setEstadoBusqueda('ultima')
+        mostrar('Ya tenés la última versión', 'ok')
+      } else {
+        setEstadoBusqueda('error')
+        mostrar('No se pudo conectar con GitHub', 'error', 4000)
+      }
+    } finally {
+      setBuscandoActual(false)
+    }
+  }
+
+  // ⚡ v1.0.2 — descarga el APK del último release (Custom Tab en Android, pestaña nueva en web)
+  async function descargarApk() {
+    vibrar()
+    const ok = await abrirURL(APK_URL)
+    if (!ok) mostrar('No se pudo abrir el enlace de descarga', 'info')
   }
 
   const Temas: Array<{ id: Tema; etiqueta: string }> = [
@@ -226,6 +261,50 @@ export function AjustesView() {
                 Restaurar
               </Boton>
             </div>
+          </>
+        )}
+      </section>
+
+      {/* ── Actualizaciones ────────────────────────────── */}
+      <section className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-neutral-400">
+          <Zap className="h-4 w-4" /> Actualizaciones
+        </h2>
+        <p className="mb-3 text-xs text-neutral-500 dark:text-neutral-400">
+          Instalada: v{APP_VERSION} · build {APP_BUILD > 0 ? APP_BUILD : 'dev'} — cada build nuevo se avisa acá y al abrir la app.
+        </p>
+        {nuevaVersion ? (
+          <div className="space-y-3">
+            <p className="text-sm font-semibold text-neutral-900 dark:text-white">⚡ Disponible: {nuevaVersion.titulo}</p>
+            <Boton
+              tamano="lg"
+              className="mt-1 w-full"
+              icono={<Download className="h-5 w-5" />}
+              onClick={descargarApk}
+            >
+              Descargar APK
+            </Boton>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              Baja (~6 MB), abrí la notificación de descarga y tocá Instalar — se pone ENCIMA sin borrar tus datos.
+            </p>
+          </div>
+        ) : (
+          <>
+            {estadoBusqueda === 'ultima' && (
+              <p className="mb-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400">✅ Ya tenés la última versión</p>
+            )}
+            {estadoBusqueda === 'error' && (
+              <p className="mb-3 text-sm font-semibold text-red-500">⚠️ No se pudo conectar con GitHub — probá de nuevo</p>
+            )}
+            <Boton
+              variante="secundario"
+              className="w-full"
+              icono={<Download className="h-4 w-4" />}
+              onClick={buscarVersion}
+              cargando={buscandoActual}
+            >
+              Buscar actualizaciones
+            </Boton>
           </>
         )}
       </section>

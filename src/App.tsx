@@ -4,6 +4,7 @@ import { AuthProvider } from '@/core/auth/useAuth'
 import { ToastProvider } from '@/components/ui/Toast'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
+import { Actualizador } from '@/components/actualizacion/Actualizador'
 import { DashboardView } from '@/views/DashboardView'
 import { LuzView } from '@/views/LuzView'
 import { PantallaView } from '@/views/PantallaView'
@@ -16,6 +17,8 @@ import type { PestannaId } from '@/types'
 // providers → pestañas (Inicio · Luz · Pantalla · Ajustes) +
 // toasts + restauración del wake lock.
 //
+// v1.0.2: <Actualizador /> revisa GitHub al abrir la app y si
+// hay un build más nuevo abre el modal de descarga directa.
 // v1.0.1: sin llamadas nativas al arrancar (splash/status bar/
 // google-auth) — eliminan posibles cierres en ciertos móviles.
 // ═══════════════════════════════════════════════════════════
@@ -50,6 +53,7 @@ function Contenido() {
         {pestanna === 'ajustes' && <AjustesView />}
       </main>
       <BottomNav activa={pestanna} alCambiar={setPestanna} />
+      <Actualizador />
     </div>
   )
 }

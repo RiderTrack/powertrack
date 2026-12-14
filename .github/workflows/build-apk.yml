@@ -55,6 +55,20 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      # 🔢 v1.0.2 — Inyecta la versión REAL del build (package.json +
+      # número de ejecución de Actions) en src/version.ts ANTES de
+      # compilar: el actualizador de la app compara ese número con el
+      # último release de GitHub y avisa "hay actualización".
+      - name: Inject app version + build number
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          cat > src/version.ts <<EOF
+          // ⚠️ Generado por CI en cada build — no editar a mano.
+          export const APP_VERSION = '${VERSION}'
+          export const APP_BUILD = ${{ github.run_number }}
+          EOF
+          echo "✅ src/version.ts → v${VERSION} (build ${{ github.run_number }})"
+
       - name: Build React App
         run: npm run build
 
@@ -193,12 +207,14 @@ jobs:
 
       # 📎 Release con el APK adjunto → link directo SIEMPRE vigente:
       #   https://github.com/RiderTrack/powertrack/releases/latest/download/PowerTrack.apk
+      # v1.0.2: la app misma revisa este release al abrirse y avisa
+      # "hay actualización" con descarga directa (sin links manuales).
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalalo ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. Descarga: https://github.com/RiderTrack/powertrack/releases/latest/download/PowerTrack.apk"
+          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalalo ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. Desde esta versión, la app te avisa sola de las próximas actualizaciones. Descarga: https://github.com/RiderTrack/powertrack/releases/latest/download/PowerTrack.apk"
           gh release create "build-${{ github.run_number }}" PowerTrack.apk \
             --title "PowerTrack v${VERSION} · build ${{ github.run_number }}" \
             --notes "$NOTAS" \
