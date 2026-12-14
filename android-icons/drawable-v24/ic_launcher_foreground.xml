@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ⚡ PowerTrack — frente del ícono adaptativo: rayo negro -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="12"
+        android:translateY="12"
+        android:scaleX="3.5"
+        android:scaleY="3.5">
+        <path
+            android:fillColor="#18181b"
+            android:pathData="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+    </group>
+</vector>

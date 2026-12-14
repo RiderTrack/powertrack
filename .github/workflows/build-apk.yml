@@ -1,0 +1,172 @@
+name: Build PowerTrack APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # 🔑 Keystore persistente de PowerTrack (alias + clave).
+  # El keystore vive en signing/keystore.b64 del repo; si algún
+  # día lo pasás a Secrets, estas claves siguen siendo las mismas
+  # salvo que lo regeneres (¡no lo hagas! rompería las updates).
+  KEYSTORE_ALIAS: powertrack
+  KEYSTORE_PASS: powertrack2026
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      # El runner ubuntu-latest YA trae el Android SDK preinstalado;
+      # instalamos defensivamente lo que necesita Capacitor 6.
+      - name: Setup Android SDK (preinstalado en el runner)
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager 2>/dev/null | head -1)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0" "platform-tools" > /dev/null 2>&1 \
+            || echo "⚠️ sdkmanager install falló — confiando en componentes preinstalados"
+          echo "✅ Plataformas:" && ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build React App
+        run: npm run build
+
+      - name: Add Android platform
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          else
+            echo "ℹ️ android/ ya existe — saltando cap add"
+          fi
+
+      - name: Copy web assets to Android
+        run: npx cap copy android
+
+      - name: Sync Capacitor plugins
+        run: npx cap sync android
+
+      # ⚡ Ícono adaptativo ámbar con rayo (XML vectorial — android-icons/)
+      - name: Apply launcher icon (android-icons/)
+        run: |
+          if [ -d android-icons ]; then
+            cp -a android-icons/. android/app/src/main/res/
+            echo "✅ Ícono PowerTrack aplicado"
+          else
+            echo "⚠️ android-icons/ no existe — ícono default de Capacitor"
+          fi
+
+      # 🏷️ Nombre visible + versionCode AUTOMÁTICO por número de
+      # ejecución (siempre incremental → Android actualiza encima
+      # de la versión instalada, no desinstala).
+      - name: Configure app strings + version
+        run: |
+          mkdir -p android/app/src/main/res/values
+          echo '<?xml version="1.0" encoding="utf-8"?><resources><string name="app_name">PowerTrack</string><string name="title_activity_main">PowerTrack</string><string name="package_name">com.ridertrack.powertrack</string><string name="custom_url_scheme">com.ridertrack.powertrack</string></resources>' > android/app/src/main/res/values/strings.xml
+          VERSION=$(node -p "require('./package.json').version")
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
+          echo "✅ versionName $VERSION / versionCode ${{ github.run_number }}"
+
+      - name: Update AndroidManifest permissions
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <application|' "$MANIFEST"
+          echo "✅ Permisos en el manifest:" && grep -c "uses-permission" "$MANIFEST"
+
+      - name: Set Gradle permissions
+        run: chmod +x android/gradlew
+
+      - name: Build Release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      # 🔑 KEYSTORE PERSISTENTE — prioridad:
+      #   1) secret KEYSTORE_BASE64 (si algún día lo configurás en Secrets)
+      #   2) signing/keystore.b64 del repo (el definitivo actual)
+      #   3) generar temporal (solo pruebas — ¡NO actualiza encima!)
+      - name: Restore keystore (persistente)
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "✅ Keystore desde Secrets"
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > release.keystore
+          elif [ -f signing/keystore.b64 ]; then
+            echo "✅ Keystore desde signing/keystore.b64 (repo)"
+            base64 -d signing/keystore.b64 > release.keystore
+          else
+            echo "⚠️ Generando keystore TEMPORAL — las builds no se actualizarán entre sí"
+            keytool -genkeypair \
+              -keystore release.keystore \
+              -alias "$KEYSTORE_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" \
+              -dname "CN=PowerTrack, OU=Dev, O=RiderTrack, L=Lima, S=Lima, C=PE"
+          fi
+
+      - name: Zipalign APK
+        run: |
+          ZIPALIGN=$(find $ANDROID_SDK_ROOT -name "zipalign" | head -1)
+          $ZIPALIGN -v -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk PowerTrack-aligned.apk
+
+      - name: Sign APK
+        run: |
+          APKSIGNER=$(find $ANDROID_SDK_ROOT -name "apksigner" | head -1)
+          $APKSIGNER sign --ks release.keystore --ks-key-alias "$KEYSTORE_ALIAS" --ks-pass pass:"$KEYSTORE_PASS" --key-pass pass:"$KEYSTORE_PASS" --out PowerTrack.apk PowerTrack-aligned.apk
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PowerTrack-APK
+          path: PowerTrack.apk
+          retention-days: 90
+
+      # 📎 Release con el APK adjunto → link directo SIEMPRE vigente:
+      #   https://github.com/RiderTrack/powertrack/releases/latest/download/PowerTrack.apk
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalalo ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. Descarga: https://github.com/RiderTrack/powertrack/releases/latest/download/PowerTrack.apk"
+          gh release create "build-${{ github.run_number }}" PowerTrack.apk \
+            --title "PowerTrack v${VERSION} · build ${{ github.run_number }}" \
+            --notes "$NOTAS" \
+            || echo "⚠️ no se pudo crear el release"
+
+      # 🌐 GitHub Pages: build web en docs/ para probar sin instalar
+      - name: Publish web build to GitHub Pages (docs/)
+        run: |
+          rm -rf docs
+          cp -r dist docs
+          touch docs/.nojekyll
+
+      - name: Commit docs (web version)
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "🌐 deploy: web build a docs/ (GitHub Pages)"
+          file_pattern: docs/
