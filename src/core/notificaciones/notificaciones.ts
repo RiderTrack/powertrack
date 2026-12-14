@@ -3,9 +3,11 @@ import { LocalNotifications } from '@capacitor/local-notifications'
 // ═══════════════════════════════════════════════════════════
 // 🔔 NOTIFICACIONES LOCALES — recordatorios sin servidor.
 // En Android 13+ hace falta permiso explícito (POST_NOTIFICATIONS);
-// pedirPermisoNotificaciones() lo resuelve y se llama al arrancar.
+// se pide justo antes de programar la primera notificación
+// (v1.0.1: NO al arrancar — evitar diálogos/crashes al abrir).
 // ═══════════════════════════════════════════════════════════
 
+/** Pide el permiso (Android 13+). Devuelve true si está concedido. */
 export async function pedirPermisoNotificaciones(): Promise<boolean> {
   try {
     const { display } = await LocalNotifications.requestPermissions()
@@ -18,6 +20,9 @@ export async function pedirPermisoNotificaciones(): Promise<boolean> {
 /** Programa una notificación local en N segundos. */
 export async function notificar(titulo: string, cuerpo: string, enSegundos = 5): Promise<void> {
   try {
+    // pide permiso aquí (no al arrancar) — solo la primera vez
+    const { display } = await LocalNotifications.requestPermissions()
+    if (display !== 'granted') return
     await LocalNotifications.schedule({
       notifications: [
         {

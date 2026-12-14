@@ -8,15 +8,16 @@ import { DashboardView } from '@/views/DashboardView'
 import { LuzView } from '@/views/LuzView'
 import { PantallaView } from '@/views/PantallaView'
 import { AjustesView } from '@/views/AjustesView'
-import { arranqueNativo } from '@/core/natives/plataforma'
-import { pedirPermisoNotificaciones } from '@/core/notificaciones/notificaciones'
 import { gestorPantalla } from '@/core/pantalla/wakeLock'
 import type { PestannaId } from '@/types'
 
 // ═══════════════════════════════════════════════════════════
 // ⚡ ORQUESTADOR — PowerTrack:
 // providers → pestañas (Inicio · Luz · Pantalla · Ajustes) +
-// toasts + arranque nativo + restauración del wake lock.
+// toasts + restauración del wake lock.
+//
+// v1.0.1: sin llamadas nativas al arrancar (splash/status bar/
+// google-auth) — eliminan posibles cierres en ciertos móviles.
 // ═══════════════════════════════════════════════════════════
 
 export default function App() {
@@ -35,8 +36,6 @@ function Contenido() {
   const [pestanna, setPestanna] = useState<PestannaId>('inicio')
 
   useEffect(() => {
-    arranqueNativo()
-    pedirPermisoNotificaciones()
     // rearma el modo de pantalla guardado (ej: "cargando")
     void gestorPantalla.restaurar()
   }, [])

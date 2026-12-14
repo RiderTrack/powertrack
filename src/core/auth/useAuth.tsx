@@ -1,16 +1,16 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from 'firebase/auth'
-import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth'
-import { esNativo } from '@/core/natives/plataforma'
+import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
 import { firebaseConfigurado, obtenerAuth } from '@/services/firebase'
 import type { Sesion } from '@/types'
 
 // ═══════════════════════════════════════════════════════════
 // 👤 SESIÓN — patrón familia Track:
 // • Web: popup de Google (Firebase Auth).
-// • Android: plugin nativo @codetrix-studio.
 // • Sin Firebase configurado: modo local, sin sesión (la app
 //   funciona igual, solo sin sync en la nube).
+//
+// v1.0.1: el plugin nativo de Google se quitó — sin Firebase
+// configurado no se usa, y en el arranque podía romper la app.
 // ═══════════════════════════════════════════════════════════
 
 interface CtxAuth {
@@ -48,22 +48,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!firebaseConfigurado) {
       throw new Error('Firebase sin configurar — completá src/services/firebase.ts')
     }
-    if (esNativo()) {
-      const resultado = await GoogleAuth.signIn()
-      const credencial = GoogleAuthProvider.credential(resultado.authentication?.idToken)
-      await signInWithCredential(obtenerAuth(), credencial)
-    } else {
-      await signInWithPopup(obtenerAuth(), new GoogleAuthProvider())
-    }
+    await signInWithPopup(obtenerAuth(), new GoogleAuthProvider())
   }
 
   async function salir(): Promise<void> {
     if (firebaseConfigurado) await signOut(obtenerAuth())
-    try {
-      await GoogleAuth.signOut()
-    } catch {
-      /* web: no aplica */
-    }
     setSesion(null)
   }
 

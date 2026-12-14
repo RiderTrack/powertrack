@@ -93,11 +93,57 @@ jobs:
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
           echo "✅ versionName $VERSION / versionCode ${{ github.run_number }}"
 
-      - name: Update AndroidManifest permissions
+      - name: Update AndroidManifest (permisos + clase Application)
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <application|' "$MANIFEST"
-          echo "✅ Permisos en el manifest:" && grep -c "uses-permission" "$MANIFEST"
+          # permisos — INTERNET ya lo trae el template de Capacitor (no duplicar)
+          sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <application|' "$MANIFEST"
+          # clase Application con capturador de crashes (v1.0.1)
+          sed -i 's|<application|<application\n        android:name=".PowerTrackApp"|' "$MANIFEST"
+          echo "✅ Permisos:" && grep -c "uses-permission" "$MANIFEST"
+          echo "✅ Application:" && grep -c "PowerTrackApp" "$MANIFEST"
+
+      # 🛡️ v1.0.1 — CAPTURADOR DE CRASHES NATIVOS: si la app llegara a
+      # cerrarse de golpe, la causa exacta queda escrita en
+      # Android/data/com.ridertrack.powertrack/files/crash.txt
+      - name: Add crash reporter (PowerTrackApp.java)
+        run: |
+          mkdir -p android/app/src/main/java/com/ridertrack/powertrack
+          cat > android/app/src/main/java/com/ridertrack/powertrack/PowerTrackApp.java <<'EOF'
+          package com.ridertrack.powertrack;
+
+          import android.app.Application;
+          import java.io.File;
+          import java.io.FileWriter;
+          import java.io.PrintWriter;
+          import java.io.StringWriter;
+
+          public class PowerTrackApp extends Application {
+            @Override
+            public void onCreate() {
+              super.onCreate();
+              final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+              Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+                @Override
+                public void uncaughtException(Thread t, Throwable e) {
+                  try {
+                    StringWriter sw = new StringWriter();
+                    e.printStackTrace(new PrintWriter(sw));
+                    File dir = getExternalFilesDir(null);
+                    if (dir != null) {
+                      FileWriter fw = new FileWriter(new File(dir, "crash.txt"), true);
+                      fw.write("==== " + new java.util.Date() + " (thread " + t.getName() + ")\n" + sw.toString() + "\n");
+                      fw.close();
+                    }
+                  } catch (Throwable ignored) {
+                  }
+                  if (prev != null) prev.uncaughtException(t, e);
+                }
+              });
+            }
+          }
+          EOF
+          echo "✅ PowerTrackApp.java creado"
 
       - name: Set Gradle permissions
         run: chmod +x android/gradlew
