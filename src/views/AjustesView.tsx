@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Bot, Cloud, Database, Download, Eye, EyeOff, Info, KeyRound, LogIn, LogOut, Palette, RotateCcw, Upload, User, Zap } from 'lucide-react'
 import { APP } from '@/data/app'
 import { APP_VERSION, APP_BUILD } from '@/version'
-import { APK_URL, buscarActualizacion, type InfoRelease } from '@/services/actualizador'
+import { buscarActualizacion, type InfoRelease } from '@/services/actualizador'
 import { leer, guardar, descargarRespaldo, importarRespaldo, contarClaves } from '@/core/storage/almacenamiento'
 import { respaldarNube, restaurarNube } from '@/core/sync/sync'
 import { preguntarIA } from '@/core/ai/claude'
@@ -11,7 +11,9 @@ import { useAuth } from '@/core/auth/useAuth'
 import { useToast } from '@/components/ui/Toast'
 import { Boton } from '@/components/ui/Boton'
 import { firebaseConfigurado } from '@/services/firebase'
-import { plataformaActual, vibrar, abrirURL } from '@/core/natives/plataforma'
+import { plataformaActual, vibrar } from '@/core/natives/plataforma'
+import { useInstalar } from '@/components/actualizacion/useInstalar'
+import { BarraDescarga } from '@/components/actualizacion/BarraDescarga'
 import { AJUSTES_POR_DEFECTO, type Ajustes, type Tema } from '@/types'
 
 // ═══════════════════════════════════════════════════════════
@@ -32,6 +34,8 @@ export function AjustesView() {
   const [nuevaVersion, setNuevaVersion] = useState<InfoRelease | null>(null)
   const [estadoBusqueda, setEstadoBusqueda] = useState<'' | 'ultima' | 'error'>('')
   const inputArchivo = useRef<HTMLInputElement>(null)
+  // ⚡ v1.0.3 — descarga + instalación in-app del APK de actualización
+  const { fase: faseInstalar, bytes: bytesInstalar, total: totalInstalar, instalar } = useInstalar()
 
   function actualizar(parcial: Partial<Ajustes>) {
     const nuevos = { ...ajustes, ...parcial }
@@ -131,13 +135,6 @@ export function AjustesView() {
     } finally {
       setBuscandoActual(false)
     }
-  }
-
-  // ⚡ v1.0.2 — descarga el APK del último release (Custom Tab en Android, pestaña nueva en web)
-  async function descargarApk() {
-    vibrar()
-    const ok = await abrirURL(APK_URL)
-    if (!ok) mostrar('No se pudo abrir el enlace de descarga', 'info')
   }
 
   const Temas: Array<{ id: Tema; etiqueta: string }> = [
@@ -276,16 +273,28 @@ export function AjustesView() {
         {nuevaVersion ? (
           <div className="space-y-3">
             <p className="text-sm font-semibold text-neutral-900 dark:text-white">⚡ Disponible: {nuevaVersion.titulo}</p>
-            <Boton
-              tamano="lg"
-              className="mt-1 w-full"
-              icono={<Download className="h-5 w-5" />}
-              onClick={descargarApk}
-            >
-              Descargar APK
-            </Boton>
+            {faseInstalar === 'bajando' ? (
+              <BarraDescarga bytes={bytesInstalar} total={totalInstalar} />
+            ) : faseInstalar === 'instalando' ? (
+              <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                Abriendo el instalador… si Android pide <b>“Permitir instalar apps desconocidas”</b>, aceptalo una vez y volvé a tocar <b>Instalar</b>.
+              </p>
+            ) : (
+              <Boton
+                tamano="lg"
+                className="mt-1 w-full"
+                icono={<Download className="h-5 w-5" />}
+                onClick={async () => {
+                  const como = await instalar()
+                  if (como === 'navegador') mostrar('Se abrió la descarga en el navegador', 'info')
+                  if (como === 'fallo') mostrar('No se pudo iniciar la descarga — probá de nuevo', 'error', 4000)
+                }}
+              >
+                Descargar e instalar
+              </Boton>
+            )}
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              Baja (~6 MB), abrí la notificación de descarga y tocá Instalar — se pone ENCIMA sin borrar tus datos.
+              Descarga e instalación 100% desde la app (~6 MB) — se instala ENCIMA sin borrar tus datos.
             </p>
           </div>
         ) : (

@@ -1,7 +1,8 @@
 // ═══════════════════════════════════════════════════════════
 // ⬇️ ACTUALIZADOR — detecta nuevas versiones desde GitHub
-// Releases (repo público, SIN token) y expone el link directo
-// del APK, que siempre apunta al último release:
+// Releases (repo público, SIN token) y desde v1.0.3 baja el APK
+// DENTRO de la app (descarga con barra de progreso) y abre
+// directo el instalador de Android — sin pasar por el navegador.
 //
 //   https://github.com/RiderTrack/powertrack/releases/latest/download/PowerTrack.apk
 //
@@ -9,6 +10,9 @@
 // número de ejecución). La app compara ese N con su propio
 // APP_BUILD (inyectado también por el CI).
 // ═══════════════════════════════════════════════════════════
+
+import { Directory, Filesystem, type ProgressStatus } from '@capacitor/filesystem'
+import { FileOpener } from '@capawesome-team/capacitor-file-opener'
 
 const REPO = 'RiderTrack/powertrack'
 const URL_RELEASE = `https://api.github.com/repos/${REPO}/releases/latest`
@@ -61,4 +65,47 @@ export async function buscarActualizacion(buildInstalado: number): Promise<Resul
   } catch {
     return { estado: 'sin-conexion' }
   }
+}
+
+// ═══════════════════════════════════════════════════════════
+// 📦 v1.0.3 — DESCARGA + INSTALACIÓN 100% IN-APP
+//
+// descargarApk: baja el APK a la caché PRIVADA de la app
+// (no pide permisos de almacenamiento) reportando bytes/total
+// para la barra de progreso. abrirInstalador: abre el APK con
+// el gestor de paquetes de Android → aparece el botón Instalar.
+// ═══════════════════════════════════════════════════════════
+
+const NOMBRE_APK = 'PowerTrack-update.apk'
+const MIME_APK = 'application/vnd.android.package-archive'
+
+/** Descarga el APK y devuelve la ruta absoluta donde quedó. */
+export async function descargarApk(url: string, alProgresar?: (bytes: number, total: number) => void): Promise<string> {
+  // borra un APK viejo de una actualización anterior (si quedó)
+  try {
+    await Filesystem.deleteFile({ path: NOMBRE_APK, directory: Directory.Cache })
+  } catch {
+    /* no existía — normal */
+  }
+  const oyente = alProgresar
+    ? await Filesystem.addListener('progress', (s: ProgressStatus) => {
+        if (s.url === url) alProgresar(s.bytes, s.contentLength)
+      })
+    : null
+  try {
+    const r = await Filesystem.downloadFile({ url, path: NOMBRE_APK, directory: Directory.Cache })
+    return r.path ?? ''
+  } finally {
+    void oyente?.remove()
+  }
+}
+
+/**
+ * Abre el APK descargado → Android muestra el instalador del
+ * sistema. Puede pedir UNA VEZ "Permitir instalar apps
+ * desconocidas" para PowerTrack — es el flujo estándar de
+ * Android; después instala ENCIMA sin borrar nada.
+ */
+export async function abrirInstalador(ruta: string): Promise<void> {
+  await FileOpener.openFile({ path: ruta, mimeType: MIME_APK })
 }

@@ -110,12 +110,16 @@ jobs:
       - name: Update AndroidManifest (permisos + clase Application)
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          # permisos — INTERNET ya lo trae el template de Capacitor (no duplicar)
-          sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <application|' "$MANIFEST"
+          # permisos — INTERNET ya lo trae el template de Capacitor (no duplicar).
+          # v1.0.3: REQUEST_INSTALL_PACKAGES habilita al instalador de Android
+          # para las actualizaciones in-app (el FileProvider con authority
+          # "…fileprovider" + res/xml/file_paths.xml YA viene en el template).
+          sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application|' "$MANIFEST"
           # clase Application con capturador de crashes (v1.0.1)
           sed -i 's|<application|<application\n        android:name=".PowerTrackApp"|' "$MANIFEST"
           echo "✅ Permisos:" && grep -c "uses-permission" "$MANIFEST"
           echo "✅ Application:" && grep -c "PowerTrackApp" "$MANIFEST"
+          echo "✅ Instalador in-app:" && grep -c "REQUEST_INSTALL_PACKAGES" "$MANIFEST"
 
       # 🛡️ v1.0.1 — CAPTURADOR DE CRASHES NATIVOS: si la app llegara a
       # cerrarse de golpe, la causa exacta queda escrita en
@@ -207,14 +211,14 @@ jobs:
 
       # 📎 Release con el APK adjunto → link directo SIEMPRE vigente:
       #   https://github.com/RiderTrack/powertrack/releases/latest/download/PowerTrack.apk
-      # v1.0.2: la app misma revisa este release al abrirse y avisa
-      # "hay actualización" con descarga directa (sin links manuales).
+      # v1.0.3: la app revisa este release al abrirse, avisa "hay
+      # actualización" y descarga+instala 100% desde adentro.
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalalo ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. Desde esta versión, la app te avisa sola de las próximas actualizaciones. Descarga: https://github.com/RiderTrack/powertrack/releases/latest/download/PowerTrack.apk"
+          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. Desde la v1.0.3, la app descarga e instala las actualizaciones 100% desde adentro (barra de progreso + instalador directo, sin navegador)." 
           gh release create "build-${{ github.run_number }}" PowerTrack.apk \
             --title "PowerTrack v${VERSION} · build ${{ github.run_number }}" \
             --notes "$NOTAS" \
