@@ -3,6 +3,7 @@ import { Camera, ChevronDown, Gauge, Plus, ReceiptText, ScanLine, Settings2, Tra
 import { leer, guardar } from '@/core/storage/almacenamiento'
 import { analizarImagenIA } from '@/core/ai/claude'
 import { tomarFoto, vibrar } from '@/core/natives/plataforma'
+import { RecordatorioLectura } from '@/components/luz/RecordatorioLectura'
 import { Boton } from '@/components/ui/Boton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { KPI } from '@/components/ui/KPI'
@@ -242,6 +243,9 @@ export function LuzView({ irA }: { irA: (p: PestannaId) => void }) {
           💡 Para usar el <b>escáner IA</b> del medidor, poné tu token de Claude en <b>Ajustes</b>. Podés escribir la lectura a mano igual.
         </div>
       )}
+
+      {/* v1.0.5 — recordatorio diario de lectura (nativo) */}
+      <RecordatorioLectura />
 
       {mesActual?.proyeccion && (
         <div className="rounded-2xl border border-acento/40 bg-acento/10 p-4">

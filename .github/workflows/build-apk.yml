@@ -121,7 +121,7 @@ jobs:
           # v1.0.4: WAKE_LOCK + FOREGROUND_SERVICE(_SPECIAL_USE) para el
           # vigilante de pantalla; RECEIVE_BOOT_COMPLETED lo rearma tras
           # reiniciar el teléfono.
-          sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />\n    <application|' "$MANIFEST"
+          sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <application|' "$MANIFEST"
           # v1.0.4: PACKAGE_USAGE_STATS (protegido) — ver qué app está en
           # primer plano. tools:ignore solo si xmlns:tools se pudo agregar.
           PERM_USO='<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />'
@@ -137,11 +137,16 @@ jobs:
           # v1.0.4: VigilanteService (pantalla encendida mientras las apps
           # elegidas estén en primer plano) + rearme al reiniciar el teléfono.
           sed -i 's|</application>|<service\n            android:name=".VigilanteService"\n            android:exported="false"\n            android:foregroundServiceType="specialUse">\n            <property\n                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"\n                android:value="pantalla-encendida-mientras-apps-elegidas-en-primer-plano" />\n        </service>\n        <receiver\n            android:name=".ArranqueReceiver"\n            android:exported="false">\n            <intent-filter>\n                <action android:name="android.intent.action.BOOT_COMPLETED" />\n            </intent-filter>\n        </receiver>\n    </application>|' "$MANIFEST"
+          # v1.0.5: AlarmaReceiver — dispara el aviso diario del recordatorio
+          # de lectura (PendingIntent explícito de AlarmManager, sin
+          # intent-filter: solo la propia app puede lanzarlo).
+          sed -i 's|</application>|<receiver android:name=".AlarmaReceiver" android:exported="false" />\n    </application>|' "$MANIFEST"
           echo "✅ Permisos:" && grep -c "uses-permission" "$MANIFEST"
           echo "✅ Application:" && grep -c "PowerTrackApp" "$MANIFEST"
           echo "✅ Instalador in-app:" && grep -c "REQUEST_INSTALL_PACKAGES" "$MANIFEST"
           echo "✅ Vigilante:" && grep -c "VigilanteService" "$MANIFEST"
           echo "✅ Boot receiver:" && grep -c "BOOT_COMPLETED" "$MANIFEST"
+          echo "✅ Recordatorio:" && grep -c "AlarmaReceiver" "$MANIFEST"
 
       # 🛡️ v1.0.1 — CAPTURADOR DE CRASHES NATIVOS: si la app llegara a
       # cerrarse de golpe, la causa exacta queda escrita en
@@ -201,13 +206,15 @@ jobs:
           import android.os.Bundle;
           import com.getcapacitor.BridgeActivity;
 
-          // v1.0.4 — registra el plugin nativo "PantallaVigilante"
-          // (vigilante de pantalla para apps en primer plano).
+          // v1.0.4: "PantallaVigilante" (vigilante de pantalla para apps
+          // en primer plano). v1.0.5: "RecordatorioLectura" (aviso diario
+          // de lectura del medidor con AlarmManager nativo).
           public class MainActivity extends BridgeActivity {
 
             @Override
             public void onCreate(Bundle savedInstanceState) {
               registerPlugin(PantallaPlugin.class);
+              registerPlugin(RecordatorioPlugin.class);
               super.onCreate(savedInstanceState);
             }
           }
@@ -453,6 +460,8 @@ jobs:
           /**
            * v1.0.4 — Rearma el VigilanteService al reiniciar el teléfono
            * (si el usuario lo dejó activado).
+           * v1.0.5 — También rearma la alarma del recordatorio de
+           * lectura (AlarmManager borra TODO al reiniciar).
            */
           public class ArranqueReceiver extends BroadcastReceiver {
 
@@ -461,16 +470,20 @@ jobs:
               if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
               try {
                 SharedPreferences prefs = context.getSharedPreferences("powertrack", Context.MODE_PRIVATE);
-                if (!prefs.getBoolean("vigilante_activo", false)) return;
-                Set<String> paquetes = prefs.getStringSet("vigilante_paquetes", null);
-                Intent servicio = new Intent(context, VigilanteService.class);
-                if (paquetes != null && !paquetes.isEmpty()) {
-                  servicio.putExtra(VigilanteService.EXTRA_PAQUETES, paquetes.toArray(new String[0]));
+                if (prefs.getBoolean("vigilante_activo", false)) {
+                  Set<String> paquetes = prefs.getStringSet("vigilante_paquetes", null);
+                  Intent servicio = new Intent(context, VigilanteService.class);
+                  if (paquetes != null && !paquetes.isEmpty()) {
+                    servicio.putExtra(VigilanteService.EXTRA_PAQUETES, paquetes.toArray(new String[0]));
+                  }
+                  if (Build.VERSION.SDK_INT >= 26) {
+                    context.startForegroundService(servicio);
+                  } else {
+                    context.startService(servicio);
+                  }
                 }
-                if (Build.VERSION.SDK_INT >= 26) {
-                  context.startForegroundService(servicio);
-                } else {
-                  context.startService(servicio);
+                if (prefs.getBoolean("recordatorio_activo", false)) {
+                  AlarmaReceiver.programarSiguiente(context);
                 }
               } catch (Throwable ignored) { }
             }
@@ -630,6 +643,296 @@ jobs:
           EOF
           echo "✅ Vigilante de pantalla: MainActivity + servicio + receiver + plugin + ícono"
 
+      # 🔔 v1.0.5 — RECORDATORIO DE LECTURA: alarma NATIVA diaria
+      # (AlarmManager + auto-reprogramación al sonar) que avisa a la
+      # hora elegida para anotar el medidor. Suena aunque PowerTrack
+      # esté cerrada; ArranqueReceiver la rearma tras reiniciar.
+      # Mismo patrón del vigilante: todo en Java, sin Kotlin.
+      - name: Add reading reminder (RecordatorioPlugin + AlarmaReceiver)
+        run: |
+          JAVA_DIR="android/app/src/main/java/com/ridertrack/powertrack"
+          mkdir -p "$JAVA_DIR"
+          cat > "$JAVA_DIR/AlarmaReceiver.java" <<'EOF'
+          package com.ridertrack.powertrack;
+
+          import android.app.AlarmManager;
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.os.Build;
+          import java.util.Calendar;
+
+          /**
+           * v1.0.5 — ALARMA DEL RECORDATORIO DE LECTURA: recibe el
+           * disparo de AlarmManager, muestra el aviso y reprograma la
+           * alarma del día siguiente (auto-perpetua, sin intervalos
+           * acumulando desfase). También guarda/provee los estáticos
+           * que usan el plugin y el ArranqueReceiver.
+           */
+          public class AlarmaReceiver extends BroadcastReceiver {
+
+            private static final String PREFS = "powertrack";
+            private static final String CANAL = "recordatorio_lectura";
+            private static final int ID_AVISO = 701;
+            private static final int ID_PRUEBA = 702;
+            private static final int CODIGO_DIARIA = 7010;
+            private static final int CODIGO_PRUEBA = 7011;
+
+            @Override
+            public void onReceive(Context context, Intent intent) {
+              boolean prueba = intent != null && intent.getBooleanExtra("prueba", false);
+              try {
+                mostrarAviso(context, prueba);
+              } catch (Throwable ignored) { }
+              if (!prueba) {
+                try {
+                  programarSiguiente(context);
+                } catch (Throwable ignored) { }
+              }
+            }
+
+            /** Cuándo sonará el próximo aviso según la hora guardada (0 si inactivo). */
+            public static long calcularSiguiente(Context context) {
+              try {
+                SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                if (!prefs.getBoolean("recordatorio_activo", false)) return 0L;
+                int hora = prefs.getInt("recordatorio_hora", 19);
+                int minuto = prefs.getInt("recordatorio_minuto", 0);
+                Calendar cal = Calendar.getInstance();
+                cal.set(Calendar.HOUR_OF_DAY, hora);
+                cal.set(Calendar.MINUTE, minuto);
+                cal.set(Calendar.SECOND, 0);
+                cal.set(Calendar.MILLISECOND, 0);
+                if (cal.getTimeInMillis() <= System.currentTimeMillis()) {
+                  cal.add(Calendar.DAY_OF_YEAR, 1);
+                }
+                return cal.getTimeInMillis();
+              } catch (Throwable t) {
+                return 0L;
+              }
+            }
+
+            /** Programa (o reprograma) la alarma diaria a la hora guardada. */
+            public static void programarSiguiente(Context context) {
+              try {
+                long cuando = calcularSiguiente(context);
+                if (cuando <= 0L) return;
+                AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                if (am == null) return;
+                PendingIntent pi = crearPending(context, false);
+                try {
+                  if (Build.VERSION.SDK_INT >= 31 && am.canScheduleExactAlarms()) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
+                  } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
+                  }
+                } catch (Throwable t) {
+                  try { am.set(AlarmManager.RTC_WAKEUP, cuando, pi); } catch (Throwable ignored) { }
+                }
+              } catch (Throwable ignored) { }
+            }
+
+            /** Aviso de prueba: dispara la notificación en `enMillis`. */
+            public static void programarPrueba(Context context, long enMillis) {
+              try {
+                AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                if (am == null) return;
+                long cuando = System.currentTimeMillis() + enMillis;
+                PendingIntent pi = crearPending(context, true);
+                try {
+                  am.setExact(AlarmManager.RTC_WAKEUP, cuando, pi);
+                } catch (Throwable t) {
+                  try { am.set(AlarmManager.RTC_WAKEUP, cuando, pi); } catch (Throwable ignored) { }
+                }
+              } catch (Throwable ignored) { }
+            }
+
+            /** Apaga el recordatorio (y su rearme al reiniciar). */
+            public static void cancelar(Context context) {
+              try {
+                AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                if (am != null) {
+                  am.cancel(crearPending(context, false));
+                  am.cancel(crearPending(context, true));
+                }
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  .edit().putBoolean("recordatorio_activo", false).putLong("recordatorio_proximo", 0L).apply();
+              } catch (Throwable ignored) { }
+            }
+
+            private static PendingIntent crearPending(Context context, boolean prueba) {
+              Intent i = new Intent(context, AlarmaReceiver.class);
+              i.setAction("com.ridertrack.powertrack.RECORDATORIO");
+              if (prueba) i.putExtra("prueba", true);
+              int banderas = PendingIntent.FLAG_UPDATE_CURRENT;
+              if (Build.VERSION.SDK_INT >= 23) banderas |= PendingIntent.FLAG_IMMUTABLE;
+              return PendingIntent.getBroadcast(context, prueba ? CODIGO_PRUEBA : CODIGO_DIARIA, i, banderas);
+            }
+
+            private static void mostrarAviso(Context context, boolean prueba) {
+              NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+              if (nm == null) return;
+              // Android 13+: sin POST_NOTIFICATIONS el aviso no se muestra (no crashea)
+              if (Build.VERSION.SDK_INT >= 33) {
+                try {
+                  if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                      != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    return;
+                  }
+                } catch (Throwable ignored) { }
+              }
+              crearCanal(nm);
+              Notification.Builder nb;
+              if (Build.VERSION.SDK_INT >= 26) {
+                nb = new Notification.Builder(context, CANAL);
+              } else {
+                nb = new Notification.Builder(context);
+              }
+              nb.setContentTitle(prueba ? "PowerTrack — prueba del recordatorio" : "PowerTrack — lectura del medidor");
+              nb.setContentText(prueba
+                  ? "Así se ve el aviso diario — todo funciona."
+                  : "Es hora de anotar la lectura del contador de kWh. Tocá para abrir la app.");
+              nb.setSmallIcon(R.drawable.ic_recordatorio);
+              nb.setAutoCancel(true);
+              try {
+                Intent abrir = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+                if (abrir != null) {
+                  int banderas = PendingIntent.FLAG_UPDATE_CURRENT;
+                  if (Build.VERSION.SDK_INT >= 23) banderas |= PendingIntent.FLAG_IMMUTABLE;
+                  nb.setContentIntent(PendingIntent.getActivity(context, 0, abrir, banderas));
+                }
+              } catch (Throwable ignored) { }
+              nm.notify(prueba ? ID_PRUEBA : ID_AVISO, nb.build());
+            }
+
+            private static void crearCanal(NotificationManager nm) {
+              if (Build.VERSION.SDK_INT >= 26) {
+                try {
+                  NotificationChannel canal = new NotificationChannel(CANAL, "Recordatorio de lectura", NotificationManager.IMPORTANCE_DEFAULT);
+                  canal.setDescription("Aviso diario para anotar la lectura del medidor de luz");
+                  nm.createNotificationChannel(canal);
+                } catch (Throwable ignored) { }
+              }
+            }
+          }
+          EOF
+          cat > "$JAVA_DIR/RecordatorioPlugin.java" <<'EOF'
+          package com.ridertrack.powertrack;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          /**
+           * v1.0.5 — plugin "RecordatorioLectura": puente JS ⇄ alarma
+           * nativa. Expone: programar / cancelar / estado / probar.
+           * La configuración vive en SharedPreferences ("powertrack")
+           * para que ArranqueReceiver la rearma tras reiniciar.
+           */
+          @CapacitorPlugin(name = "RecordatorioLectura")
+          public class RecordatorioPlugin extends Plugin {
+
+            @PluginMethod
+            public void programar(PluginCall call) {
+              try {
+                int hora = conLimites(call.getInt("hora"), 19, 0, 23);
+                int minuto = conLimites(call.getInt("minuto"), 0, 0, 59);
+                Context ctx = getContext();
+                ctx.getSharedPreferences("powertrack", Context.MODE_PRIVATE).edit()
+                  .putBoolean("recordatorio_activo", true)
+                  .putInt("recordatorio_hora", hora)
+                  .putInt("recordatorio_minuto", minuto)
+                  .putLong("recordatorio_proximo", 0L)
+                  .apply();
+                AlarmaReceiver.programarSiguiente(ctx);
+                call.resolve(armarEstado(ctx));
+              } catch (Throwable t) {
+                call.reject("no-pude-programar-el-recordatorio");
+              }
+            }
+
+            @PluginMethod
+            public void cancelar(PluginCall call) {
+              try {
+                AlarmaReceiver.cancelar(getContext());
+                call.resolve();
+              } catch (Throwable t) {
+                call.reject("no-pude-cancelar-el-recordatorio");
+              }
+            }
+
+            @PluginMethod
+            public void estado(PluginCall call) {
+              try {
+                call.resolve(armarEstado(getContext()));
+              } catch (Throwable t) {
+                call.reject("no-pude-leer-el-estado");
+              }
+            }
+
+            @PluginMethod
+            public void probar(PluginCall call) {
+              try {
+                AlarmaReceiver.programarPrueba(getContext(), 4000L);
+                call.resolve();
+              } catch (Throwable t) {
+                call.reject("no-pude-programar-la-prueba");
+              }
+            }
+
+            private JSObject armarEstado(Context ctx) {
+              SharedPreferences prefs = ctx.getSharedPreferences("powertrack", Context.MODE_PRIVATE);
+              JSObject r = new JSObject();
+              r.put("activo", prefs.getBoolean("recordatorio_activo", false));
+              r.put("hora", prefs.getInt("recordatorio_hora", 19));
+              r.put("minuto", prefs.getInt("recordatorio_minuto", 0));
+              r.put("proximoMs", AlarmaReceiver.calcularSiguiente(ctx));
+              r.put("notificaciones", notificacionesConcedidas(ctx));
+              return r;
+            }
+
+            private boolean notificacionesConcedidas(Context ctx) {
+              if (Build.VERSION.SDK_INT < 33) return true;
+              try {
+                return ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                  == PackageManager.PERMISSION_GRANTED;
+              } catch (Throwable t) {
+                return true;
+              }
+            }
+
+            private static int conLimites(Integer valor, int defecto, int min, int max) {
+              if (valor == null) return defecto;
+              return Math.max(min, Math.min(max, valor));
+            }
+          }
+          EOF
+          mkdir -p android/app/src/main/res/drawable
+          cat > android/app/src/main/res/drawable/ic_recordatorio.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#ffffff"
+                  android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zm6,-6v-5c0,-3.07 -1.63,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.63,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z" />
+          </vector>
+          EOF
+          echo "✅ Recordatorio de lectura: plugin + alarma + ícono"
+
       - name: Set Gradle permissions
         run: chmod +x android/gradlew
 
@@ -685,7 +988,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. v1.0.3: actualización 100% in-app (descarga con barra de progreso + instalador directo, sin navegador). v1.0.4: 📱 PANTALLA ENCENDIDA mientras Termux o las apps que elijas estén en primer plano — activá «Apps en primer plano» en la pestaña Pantalla (pide permiso de uso una sola vez y se rearma al reiniciar el teléfono)."
+          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. v1.0.3: actualización 100% in-app (descarga con barra de progreso + instalador directo, sin navegador). v1.0.4: 📱 PANTALLA ENCENDIDA mientras Termux o las apps que elijas estén en primer plano — activá «Apps en primer plano» en la pestaña Pantalla (pide permiso de uso una sola vez y se rearma al reiniciar el teléfono). v1.0.5: 🔔 RECORDATORIO DE LECTURA — pestaña Luz → «Recordatorio de lectura»: elegí la hora y PowerTrack te avisa TODOS los días para que no se te pase anotar el medidor; suena aunque la app esté cerrada y se rearma al reiniciar el teléfono (con botón «Probar aviso» para verificarlo)."
           gh release create "build-${{ github.run_number }}" PowerTrack.apk \
             --title "PowerTrack v${VERSION} · build ${{ github.run_number }}" \
             --notes "$NOTAS" \

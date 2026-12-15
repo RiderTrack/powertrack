@@ -4,7 +4,7 @@ Controla tu **luz** y tu **pantalla** — hecho para el celular servidor (Termux
 
 | Módulo | Qué hace |
 | --- | --- |
-| 🔦 **Luz** | Registrá las lecturas del medidor (a mano o **escaneando con la cámara + IA**), y PowerTrack calcula tu consumo y recibo con la **tarifa BT5B de Lima (Pluz)** por bloques: 31–140 kWh S/ 0.6318 · >140 kWh S/ 0.6457 · cargo fijo S/ 4.80 · alumbrado S/ 12.75 · IGV 18% — **todo editable**. Proyección a fin de mes con lecturas intermedias, historial por meses y validación de lectura invertida. |
+| 🔦 **Luz** | Registrá las lecturas del medidor (a mano o **escaneando con la cámara + IA**), y PowerTrack calcula tu consumo y recibo con la **tarifa BT5B de Lima (Pluz)** por bloques: 31–140 kWh S/ 0.6318 · >140 kWh S/ 0.6457 · cargo fijo S/ 4.80 · alumbrado S/ 12.75 · IGV 18% — **todo editable**. Proyección a fin de mes con lecturas intermedias, historial por meses y validación de lectura invertida. Y desde la v1.0.5: **Recordatorio de lectura** — aviso **nativo** diario a la hora que elijas, para que no se te pase anotar el medidor. |
 | 🖥️ **Pantalla** | Wake Lock API con modos: **siempre** / **solo cargando** / bluetooth / **temporizador** + **modo vela** (pantalla atenuada para cuidar el AMOLED). Se rearma solo al volver a primer plano. Y desde la v1.0.4: **Apps en primer plano** — vigilante **nativo** que mantiene la pantalla encendida mientras **Termux** (o las apps que elijas) estén en uso, aunque PowerTrack esté cerrada. |
 
 ## ⬇️ Descargar el APK (Android)
@@ -31,6 +31,15 @@ Hecho a medida para el **celular servidor**: mientras **Termux** (o cualquier ap
 4. Si reiniciás el teléfono, el vigilante **se rearma solo**.
 
 Es un **servicio nativo** (no depende de la WebView, funciona siempre en el APK) — la misma opción que las apps de pago cobran como PRO, acá gratis.
+
+## 🔔 Recordatorio de lectura (v1.0.5)
+
+En la pestaña **Luz → Recordatorio de lectura**: elegí la hora (ej. 19:00) y PowerTrack te avisa **todos los días** para que no se te pase anotar la lectura del medidor.
+
+- La alarma es **nativa** (AlarmManager): suena aunque PowerTrack esté cerrada — no es una notificación de la WebView.
+- Android 13+ pide el permiso de notificaciones **una sola vez** al activarlo.
+- Botón **«Probar aviso»**: suena el mismo aviso en unos segundos, para verificar que todo funciona.
+- Si reiniciás el teléfono, el recordatorio **se rearma solo**.
 
 ## 🤖 Escáner de medidor con IA
 

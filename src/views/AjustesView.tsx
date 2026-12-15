@@ -353,7 +353,7 @@ export function AjustesView() {
         <ul className="space-y-1 text-sm text-neutral-500 dark:text-neutral-400">
           <li>{APP.nombre} v{APP.version} · plataforma: {plataformaActual()}</li>
           <li>{APP.descripcion}</li>
-          <li>Tarifas BT5B Lima · escáner de medidor con Claude · wake lock para Termux.</li>
+          <li>Tarifas BT5B Lima · escáner de medidor con Claude · wake lock para Termux · recordatorio de lectura.</li>
           <li>Hecho con 🧱 TrackStack — de la familia Track (RiderTrack · WalletTrack · PlantTrack · FitTrack).</li>
         </ul>
       </section>

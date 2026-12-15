@@ -10,6 +10,8 @@ import { LuzView } from '@/views/LuzView'
 import { PantallaView } from '@/views/PantallaView'
 import { AjustesView } from '@/views/AjustesView'
 import { gestorPantalla } from '@/core/pantalla/wakeLock'
+import { leer } from '@/core/storage/almacenamiento'
+import { programarRecordatorio } from '@/core/natives/recordatorio'
 import type { PestannaId } from '@/types'
 
 // ═══════════════════════════════════════════════════════════
@@ -42,6 +44,21 @@ function Contenido() {
   useEffect(() => {
     // rearma el modo de pantalla guardado (ej: "cargando")
     void gestorPantalla.restaurar()
+  }, [])
+
+  // v1.0.5 — rearma la alarma nativa del recordatorio de lectura
+  // a los 5 s de abrir (idempotente: cubre el caso de "forzar
+  // detención" de Android, que borra las alarmas de la app).
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const guardada = leer<{ activo: boolean; hora: number; minuto: number }>('recordatorio', {
+        activo: false,
+        hora: 19,
+        minuto: 0,
+      })
+      if (guardada.activo) void programarRecordatorio(guardada.hora, guardada.minuto)
+    }, 5000)
+    return () => window.clearTimeout(t)
   }, [])
 
   return (
