@@ -112,7 +112,8 @@ jobs:
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           # xmlns:tools — para el permiso protegido de uso de apps (si el
           # template lo permite; si no, abajo se saca el tools:ignore).
-          sed -i 's|xmlns:android="http://schemas.android.com/apk/res/android"|& xmlns:tools="http://schemas.android.com/apk/res/auto"|' "$MANIFEST"
+          # URI correcta de tools: http://schemas.android.com/tools
+          sed -i 's|xmlns:android="http://schemas.android.com/apk/res/android"|& xmlns:tools="http://schemas.android.com/tools"|' "$MANIFEST"
           # permisos — INTERNET ya lo trae el template de Capacitor (no duplicar).
           # v1.0.3: REQUEST_INSTALL_PACKAGES habilita al instalador de Android
           # para las actualizaciones in-app (el FileProvider con authority
