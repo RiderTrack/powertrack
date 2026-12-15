@@ -107,19 +107,40 @@ jobs:
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
           echo "✅ versionName $VERSION / versionCode ${{ github.run_number }}"
 
-      - name: Update AndroidManifest (permisos + clase Application)
+      - name: Update AndroidManifest (permisos + servicios + clase Application)
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
+          # xmlns:tools — para el permiso protegido de uso de apps (si el
+          # template lo permite; si no, abajo se saca el tools:ignore).
+          sed -i 's|xmlns:android="http://schemas.android.com/apk/res/android"|& xmlns:tools="http://schemas.android.com/apk/res/auto"|' "$MANIFEST"
           # permisos — INTERNET ya lo trae el template de Capacitor (no duplicar).
           # v1.0.3: REQUEST_INSTALL_PACKAGES habilita al instalador de Android
           # para las actualizaciones in-app (el FileProvider con authority
           # "…fileprovider" + res/xml/file_paths.xml YA viene en el template).
-          sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application|' "$MANIFEST"
+          # v1.0.4: WAKE_LOCK + FOREGROUND_SERVICE(_SPECIAL_USE) para el
+          # vigilante de pantalla; RECEIVE_BOOT_COMPLETED lo rearma tras
+          # reiniciar el teléfono.
+          sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />\n    <application|' "$MANIFEST"
+          # v1.0.4: PACKAGE_USAGE_STATS (protegido) — ver qué app está en
+          # primer plano. tools:ignore solo si xmlns:tools se pudo agregar.
+          PERM_USO='<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />'
+          if grep -q 'xmlns:tools' "$MANIFEST"; then
+            PERM_USO='<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />'
+          fi
+          sed -i "s|<application|$PERM_USO\n    <application|" "$MANIFEST"
+          # v1.0.4: <queries> — que las apps con ícono (Termux, etc.) sean
+          # visibles para listarlas en el selector de apps.
+          sed -i 's|<application|<queries>\n        <intent>\n            <action android:name="android.intent.action.MAIN" />\n            <category android:name="android.intent.category.LAUNCHER" />\n        </intent>\n    </queries>\n    <application|' "$MANIFEST"
           # clase Application con capturador de crashes (v1.0.1)
           sed -i 's|<application|<application\n        android:name=".PowerTrackApp"|' "$MANIFEST"
+          # v1.0.4: VigilanteService (pantalla encendida mientras las apps
+          # elegidas estén en primer plano) + rearme al reiniciar el teléfono.
+          sed -i 's|</application>|<service\n            android:name=".VigilanteService"\n            android:exported="false"\n            android:foregroundServiceType="specialUse">\n            <property\n                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"\n                android:value="pantalla-encendida-mientras-apps-elegidas-en-primer-plano" />\n        </service>\n        <receiver\n            android:name=".ArranqueReceiver"\n            android:exported="false">\n            <intent-filter>\n                <action android:name="android.intent.action.BOOT_COMPLETED" />\n            </intent-filter>\n        </receiver>\n    </application>|' "$MANIFEST"
           echo "✅ Permisos:" && grep -c "uses-permission" "$MANIFEST"
           echo "✅ Application:" && grep -c "PowerTrackApp" "$MANIFEST"
           echo "✅ Instalador in-app:" && grep -c "REQUEST_INSTALL_PACKAGES" "$MANIFEST"
+          echo "✅ Vigilante:" && grep -c "VigilanteService" "$MANIFEST"
+          echo "✅ Boot receiver:" && grep -c "BOOT_COMPLETED" "$MANIFEST"
 
       # 🛡️ v1.0.1 — CAPTURADOR DE CRASHES NATIVOS: si la app llegara a
       # cerrarse de golpe, la causa exacta queda escrita en
@@ -162,6 +183,451 @@ jobs:
           }
           EOF
           echo "✅ PowerTrackApp.java creado"
+
+      # 📱 v1.0.4 — VIGILANTE DE PANTALLA: servicio nativo en primer plano
+      # que mantiene la pantalla encendida mientras las apps elegidas
+      # (ej. Termux) están en uso. Plugin propio "PantallaVigilante"
+      # registrado en MainActivity + rearme al reiniciar (BOOT_COMPLETED).
+      # Todo en Java (mismo patrón del crash reporter) — sin Kotlin.
+      - name: Add screen watchdog (VigilanteService + plugin PantallaVigilante)
+        run: |
+          JAVA_DIR="android/app/src/main/java/com/ridertrack/powertrack"
+          mkdir -p "$JAVA_DIR"
+          rm -f "$JAVA_DIR/MainActivity.kt"
+          cat > "$JAVA_DIR/MainActivity.java" <<'EOF'
+          package com.ridertrack.powertrack;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          // v1.0.4 — registra el plugin nativo "PantallaVigilante"
+          // (vigilante de pantalla para apps en primer plano).
+          public class MainActivity extends BridgeActivity {
+
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              registerPlugin(PantallaPlugin.class);
+              super.onCreate(savedInstanceState);
+            }
+          }
+          EOF
+          cat > "$JAVA_DIR/VigilanteService.java" <<'EOF'
+          package com.ridertrack.powertrack;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.app.usage.UsageEvents;
+          import android.app.usage.UsageStatsManager;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.ServiceInfo;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.IBinder;
+          import android.os.Looper;
+          import android.os.PowerManager;
+          import java.util.HashSet;
+          import java.util.Set;
+
+          /**
+           * v1.0.4 — VIGILANTE DE PANTALLA: servicio en primer plano que
+           * revisa cada ~1.5 s qué app está en primer plano; si es una de
+           * las elegidas (ej. Termux) sostiene un wake lock de pantalla
+           * encendida. Se rearma solo tras reiniciar el teléfono
+           * (ArranqueReceiver) mientras el usuario no lo apague.
+           */
+          public class VigilanteService extends Service {
+
+            public static final String EXTRA_PAQUETES = "paquetes";
+            private static final String PREFS = "powertrack";
+            private static final String CANAL = "vigilante_pantalla";
+            private static final int ID_NOTIFICACION = 501;
+
+            private static volatile boolean corriendo = false;
+            private static volatile boolean vigilando = false;
+            private static volatile String cuidando = "";
+
+            public static boolean estaCorriendo() { return corriendo; }
+            public static boolean estaVigilando() { return vigilando; }
+            public static String cuidandoAhora() { return cuidando == null ? "" : cuidando; }
+
+            private final Handler handler = new Handler(Looper.getMainLooper());
+            private PowerManager.WakeLock wakeLock;
+            private final Set<String> elegidas = new HashSet<String>();
+
+            private final Runnable ticker = new Runnable() {
+              @Override
+              public void run() {
+                try { revisar(); } catch (Throwable ignored) { }
+                if (corriendo) handler.postDelayed(this, 1500L);
+              }
+            };
+
+            @Override
+            public IBinder onBind(Intent intent) { return null; }
+
+            @Override
+            public void onCreate() {
+              super.onCreate();
+              crearCanal();
+            }
+
+            @Override
+            public int onStartCommand(Intent intent, int flags, int startId) {
+              String[] paquetes = intent != null ? intent.getStringArrayExtra(EXTRA_PAQUETES) : null;
+              SharedPreferences prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+              if (paquetes != null && paquetes.length > 0) {
+                elegidas.clear();
+                for (String p : paquetes) { if (p != null) elegidas.add(p); }
+                prefs.edit().putStringSet("vigilante_paquetes", elegidas).putBoolean("vigilante_activo", true).apply();
+              } else {
+                Set<String> guardadas = prefs.getStringSet("vigilante_paquetes", null);
+                elegidas.clear();
+                if (guardadas != null) elegidas.addAll(guardadas);
+              }
+              arrancarEnPrimerPlano();
+              corriendo = true;
+              handler.removeCallbacks(ticker);
+              handler.post(ticker);
+              return START_STICKY;
+            }
+
+            @Override
+            public void onDestroy() {
+              corriendo = false;
+              vigilando = false;
+              cuidando = "";
+              handler.removeCallbacks(ticker);
+              soltar();
+              super.onDestroy();
+            }
+
+            private void arrancarEnPrimerPlano() {
+              try {
+                if (Build.VERSION.SDK_INT >= 34) {
+                  startForeground(ID_NOTIFICACION, notificacion(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                } else {
+                  startForeground(ID_NOTIFICACION, notificacion());
+                }
+              } catch (Throwable ignored) { }
+            }
+
+            private void revisar() {
+              String actual = appEnPrimerPlano();
+              if (actual == null) return;
+              boolean mantener = elegidas.contains(actual);
+              if (mantener && wakeLock == null) {
+                adquirir();
+              } else if (!mantener && wakeLock != null) {
+                soltar();
+              }
+              cuidando = mantener ? actual : "";
+            }
+
+            @SuppressWarnings("deprecation")
+            private void adquirir() {
+              try {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm == null) return;
+                wakeLock = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "powertrack:vigilante");
+                wakeLock.setReferenceCounted(false);
+                wakeLock.acquire();
+                vigilando = true;
+                refrescarNotificacion();
+              } catch (Throwable t) {
+                wakeLock = null;
+                vigilando = false;
+              }
+            }
+
+            @SuppressWarnings("deprecation")
+            private void soltar() {
+              try {
+                if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+              } catch (Throwable ignored) { }
+              wakeLock = null;
+              if (vigilando) {
+                vigilando = false;
+                refrescarNotificacion();
+              }
+            }
+
+            @SuppressWarnings("deprecation")
+            private String appEnPrimerPlano() {
+              try {
+                UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
+                if (usm == null) return null;
+                long ahora = System.currentTimeMillis();
+                UsageEvents eventos = usm.queryEvents(ahora - 10000L, ahora);
+                if (eventos == null) return null;
+                UsageEvents.Event ev = new UsageEvents.Event();
+                String ultima = null;
+                while (eventos.hasNextEvent()) {
+                  eventos.getNextEvent(ev);
+                  if (ev.getEventType() == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    ultima = ev.getPackageName();
+                  }
+                }
+                return ultima;
+              } catch (Throwable t) {
+                return null;
+              }
+            }
+
+            private void crearCanal() {
+              if (Build.VERSION.SDK_INT >= 26) {
+                try {
+                  NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                  if (nm != null) {
+                    NotificationChannel canal = new NotificationChannel(CANAL, "Vigilante de pantalla", NotificationManager.IMPORTANCE_LOW);
+                    canal.setDescription("Mantiene la pantalla encendida mientras las apps elegidas están en uso");
+                    canal.setShowBadge(false);
+                    nm.createNotificationChannel(canal);
+                  }
+                } catch (Throwable ignored) { }
+              }
+            }
+
+            @SuppressWarnings("deprecation")
+            private Notification notificacion() {
+              Notification.Builder nb;
+              if (Build.VERSION.SDK_INT >= 26) {
+                nb = new Notification.Builder(this, CANAL);
+              } else {
+                nb = new Notification.Builder(this);
+              }
+              String texto;
+              if (vigilando && cuidando != null && cuidando.length() > 0) {
+                texto = "Pantalla encendida · " + nombreCorto(cuidando);
+              } else {
+                texto = "Vigilando las apps elegidas…";
+              }
+              nb.setContentTitle("PowerTrack · pantalla cuidada");
+              nb.setContentText(texto);
+              nb.setSmallIcon(R.drawable.ic_vigilante);
+              nb.setOngoing(true);
+              nb.setOnlyAlertOnce(true);
+              try {
+                Intent abrir = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                if (abrir != null) {
+                  int banderas = PendingIntent.FLAG_UPDATE_CURRENT;
+                  if (Build.VERSION.SDK_INT >= 23) banderas |= PendingIntent.FLAG_IMMUTABLE;
+                  nb.setContentIntent(PendingIntent.getActivity(this, 0, abrir, banderas));
+                }
+              } catch (Throwable ignored) { }
+              return nb.build();
+            }
+
+            private void refrescarNotificacion() {
+              try {
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) nm.notify(ID_NOTIFICACION, notificacion());
+              } catch (Throwable ignored) { }
+            }
+
+            private String nombreCorto(String paquete) {
+              try {
+                android.content.pm.ApplicationInfo info = getPackageManager().getApplicationInfo(paquete, 0);
+                CharSequence etiqueta = getPackageManager().getApplicationLabel(info);
+                if (etiqueta != null && etiqueta.length() > 0) return etiqueta.toString();
+              } catch (Throwable ignored) { }
+              return paquete;
+            }
+          }
+          EOF
+          cat > "$JAVA_DIR/ArranqueReceiver.java" <<'EOF'
+          package com.ridertrack.powertrack;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.os.Build;
+          import java.util.Set;
+
+          /**
+           * v1.0.4 — Rearma el VigilanteService al reiniciar el teléfono
+           * (si el usuario lo dejó activado).
+           */
+          public class ArranqueReceiver extends BroadcastReceiver {
+
+            @Override
+            public void onReceive(Context context, Intent intent) {
+              if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
+              try {
+                SharedPreferences prefs = context.getSharedPreferences("powertrack", Context.MODE_PRIVATE);
+                if (!prefs.getBoolean("vigilante_activo", false)) return;
+                Set<String> paquetes = prefs.getStringSet("vigilante_paquetes", null);
+                Intent servicio = new Intent(context, VigilanteService.class);
+                if (paquetes != null && !paquetes.isEmpty()) {
+                  servicio.putExtra(VigilanteService.EXTRA_PAQUETES, paquetes.toArray(new String[0]));
+                }
+                if (Build.VERSION.SDK_INT >= 26) {
+                  context.startForegroundService(servicio);
+                } else {
+                  context.startService(servicio);
+                }
+              } catch (Throwable ignored) { }
+            }
+          }
+          EOF
+          cat > "$JAVA_DIR/PantallaPlugin.java" <<'EOF'
+          package com.ridertrack.powertrack;
+
+          import android.app.AppOpsManager;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+          import android.os.Process;
+          import android.provider.Settings;
+          import com.getcapacitor.JSArray;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.util.HashSet;
+
+          /**
+           * v1.0.4 — plugin "PantallaVigilante": puente JS ⇄ VigilanteService.
+           * Expone: permisoUso / abrirAjustesUso / iniciar / detener /
+           * estado / listarApps.
+           */
+          @CapacitorPlugin(name = "PantallaVigilante")
+          public class PantallaPlugin extends Plugin {
+
+            @PluginMethod
+            public void permisoUso(PluginCall call) {
+              boolean ok = false;
+              try {
+                Context ctx = getContext();
+                AppOpsManager ops = (AppOpsManager) ctx.getSystemService(Context.APP_OPS_SERVICE);
+                if (ops != null) {
+                  int modo = ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.getPackageName());
+                  ok = (modo == AppOpsManager.MODE_ALLOWED);
+                }
+              } catch (Throwable ignored) { }
+              JSObject r = new JSObject();
+              r.put("concedido", ok);
+              call.resolve(r);
+            }
+
+            @PluginMethod
+            public void abrirAjustesUso(PluginCall call) {
+              try {
+                Intent i = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+                call.resolve();
+              } catch (Throwable t) {
+                call.reject("no-pude-abrir-los-ajustes-de-uso");
+              }
+            }
+
+            @PluginMethod
+            public void iniciar(PluginCall call) {
+              HashSet<String> set = new HashSet<String>();
+              try {
+                JSArray paquetes = call.getArray("paquetes");
+                if (paquetes != null) {
+                  for (int i = 0; i < paquetes.length(); i++) {
+                    try {
+                      String p = paquetes.getString(i);
+                      if (p != null && p.length() > 0) set.add(p);
+                    } catch (Throwable ignored) { }
+                  }
+                }
+              } catch (Throwable ignored) { }
+              if (set.isEmpty()) {
+                call.reject("sin-paquetes");
+                return;
+              }
+              Intent servicio = new Intent(getContext(), VigilanteService.class);
+              servicio.putExtra(VigilanteService.EXTRA_PAQUETES, set.toArray(new String[0]));
+              try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                  getContext().startForegroundService(servicio);
+                } else {
+                  getContext().startService(servicio);
+                }
+                call.resolve();
+              } catch (Throwable t) {
+                call.reject("no-pude-iniciar-el-vigilante");
+              }
+            }
+
+            @PluginMethod
+            public void detener(PluginCall call) {
+              try {
+                getContext().stopService(new Intent(getContext(), VigilanteService.class));
+              } catch (Throwable ignored) { }
+              try {
+                getContext().getSharedPreferences("powertrack", Context.MODE_PRIVATE)
+                  .edit().putBoolean("vigilante_activo", false).apply();
+              } catch (Throwable ignored) { }
+              call.resolve();
+            }
+
+            @PluginMethod
+            public void estado(PluginCall call) {
+              JSObject r = new JSObject();
+              r.put("corriendo", VigilanteService.estaCorriendo());
+              r.put("vigilando", VigilanteService.estaVigilando());
+              r.put("cuidando", VigilanteService.cuidandoAhora());
+              call.resolve(r);
+            }
+
+            @PluginMethod
+            public void listarApps(PluginCall call) {
+              try {
+                android.content.pm.PackageManager pm = getContext().getPackageManager();
+                Intent lanzaderas = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                java.util.List<android.content.pm.ResolveInfo> infos = pm.queryIntentActivities(lanzaderas, 0);
+                JSArray lista = new JSArray();
+                HashSet<String> vistos = new HashSet<String>();
+                String propio = getContext().getPackageName();
+                if (infos != null) {
+                  for (android.content.pm.ResolveInfo info : infos) {
+                    try {
+                      if (info.activityInfo == null) continue;
+                      String paquete = info.activityInfo.packageName;
+                      if (paquete == null || paquete.equals(propio)) continue;
+                      if (!vistos.add(paquete)) continue;
+                      JSObject o = new JSObject();
+                      o.put("paquete", paquete);
+                      CharSequence etiqueta = pm.getApplicationLabel(info.activityInfo.applicationInfo);
+                      o.put("nombre", etiqueta != null ? etiqueta.toString() : paquete);
+                      lista.put(o);
+                    } catch (Throwable ignored) { }
+                  }
+                }
+                JSObject r = new JSObject();
+                r.put("apps", lista);
+                call.resolve(r);
+              } catch (Throwable t) {
+                call.reject("no-pude-listar-las-apps");
+              }
+            }
+          }
+          EOF
+          mkdir -p android/app/src/main/res/drawable
+          cat > android/app/src/main/res/drawable/ic_vigilante.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#f59e0b"
+                  android:pathData="M21,2H3C1.9,2 1,2.9 1,4V16C1,17.1 1.9,18 3,18H10V20H14V18H21C22.1,18 23,17.1 23,16V4C23,2.9 22.1,2 21,2M21,16H3V4H21V16Z" />
+          </vector>
+          EOF
+          echo "✅ Vigilante de pantalla: MainActivity + servicio + receiver + plugin + ícono"
 
       - name: Set Gradle permissions
         run: chmod +x android/gradlew
@@ -218,7 +684,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. Desde la v1.0.3, la app descarga e instala las actualizaciones 100% desde adentro (barra de progreso + instalador directo, sin navegador)." 
+          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. v1.0.3: actualización 100% in-app (descarga con barra de progreso + instalador directo, sin navegador). v1.0.4: 📱 PANTALLA ENCENDIDA mientras Termux o las apps que elijas estén en primer plano — activá «Apps en primer plano» en la pestaña Pantalla (pide permiso de uso una sola vez y se rearma al reiniciar el teléfono)."
           gh release create "build-${{ github.run_number }}" PowerTrack.apk \
             --title "PowerTrack v${VERSION} · build ${{ github.run_number }}" \
             --notes "$NOTAS" \

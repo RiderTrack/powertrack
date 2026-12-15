@@ -10,5 +10,5 @@
 // ("build-N") de GitHub para avisar "hay actualización".
 // ═══════════════════════════════════════════════════════════
 
-export const APP_VERSION = '1.0.3'
+export const APP_VERSION = '1.0.4'
 export const APP_BUILD = 0

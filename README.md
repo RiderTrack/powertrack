@@ -5,7 +5,7 @@ Controla tu **luz** y tu **pantalla** — hecho para el celular servidor (Termux
 | Módulo | Qué hace |
 | --- | --- |
 | 🔦 **Luz** | Registrá las lecturas del medidor (a mano o **escaneando con la cámara + IA**), y PowerTrack calcula tu consumo y recibo con la **tarifa BT5B de Lima (Pluz)** por bloques: 31–140 kWh S/ 0.6318 · >140 kWh S/ 0.6457 · cargo fijo S/ 4.80 · alumbrado S/ 12.75 · IGV 18% — **todo editable**. Proyección a fin de mes con lecturas intermedias, historial por meses y validación de lectura invertida. |
-| 🖥️ **Pantalla** | Wake Lock API con modos: **siempre** / **solo cargando** / bluetooth / **temporizador** + **modo vela** (pantalla atenuada para cuidar el AMOLED). Se rearma solo al volver a primer plano. Ideal para el celular secundario enchufado 24/7 donde corre Termux. |
+| 🖥️ **Pantalla** | Wake Lock API con modos: **siempre** / **solo cargando** / bluetooth / **temporizador** + **modo vela** (pantalla atenuada para cuidar el AMOLED). Se rearma solo al volver a primer plano. Y desde la v1.0.4: **Apps en primer plano** — vigilante **nativo** que mantiene la pantalla encendida mientras **Termux** (o las apps que elijas) estén en uso, aunque PowerTrack esté cerrada. |
 
 ## ⬇️ Descargar el APK (Android)
 
@@ -20,6 +20,17 @@ https://github.com/RiderTrack/powertrack/releases/latest/download/PowerTrack.apk
 Cada build firma el APK con el **mismo keystore** (`signing/keystore.b64`) y sube el `versionCode` automáticamente → **instalás la nueva APK encima de la vieja** y Android la actualiza conservando tus datos. No desinstalás nunca.
 
 > La primera vez Android pedirá "permitir instalar apps de fuentes desconocidas" — es normal para APKs fuera de la Play Store.
+
+## 📱 Apps en primer plano (v1.0.4)
+
+Hecho a medida para el **celular servidor**: mientras **Termux** (o cualquier app que elijas) esté en primer plano, la pantalla **no se apaga** — aunque PowerTrack esté cerrada. En la pestaña **Pantalla → Apps en primer plano**:
+
+1. Activá el vigilante y elegí tus apps (ej.: **Termux**; también podés marcar la propia PowerTrack).
+2. Android pedirá **una sola vez** el **«acceso de uso de apps»** — la app te lleva directo al ajuste.
+3. Mientras cuida, verás una **notificación silenciosa** «PowerTrack · pantalla cuidada»: es el aviso de Android para que no cierre el vigilante.
+4. Si reiniciás el teléfono, el vigilante **se rearma solo**.
+
+Es un **servicio nativo** (no depende de la WebView, funciona siempre en el APK) — la misma opción que las apps de pago cobran como PRO, acá gratis.
 
 ## 🤖 Escáner de medidor con IA
 

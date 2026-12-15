@@ -1,0 +1,99 @@
+import { registerPlugin } from '@capacitor/core'
+import { esNativo } from './plataforma'
+
+// ═══════════════════════════════════════════════════════════
+// 📱 v1.0.4 — VIGILANTE DE PANTALLA (plugin nativo propio
+// "PantallaVigilante", registrado en MainActivity por el CI).
+// Servicio en primer plano que mantiene la pantalla encendida
+// mientras las apps elegidas (ej. Termux) están en primer plano.
+// Es NATIVO: funciona en el APK aunque la WebView no soporte la
+// Wake Lock API, y sigue activo para OTRAS apps.
+// En web no existe → todas las llamadas degradan silenciosamente.
+// ═══════════════════════════════════════════════════════════
+
+export interface AppInstalada {
+  nombre: string
+  paquete: string
+}
+
+export interface EstadoVigilante {
+  corriendo: boolean
+  vigilando: boolean
+  cuidando: string
+}
+
+interface PantallaVigilantePlugin {
+  permisoUso(): Promise<{ concedido: boolean }>
+  abrirAjustesUso(): Promise<void>
+  iniciar(opciones: { paquetes: string[] }): Promise<void>
+  detener(): Promise<void>
+  estado(): Promise<EstadoVigilante>
+  listarApps(): Promise<{ apps: AppInstalada[] }>
+}
+
+const plugin = registerPlugin<PantallaVigilantePlugin>('PantallaVigilante')
+
+/** ¿Ya otorgó el permiso especial de "acceso de uso de apps"? */
+export async function permisoUso(): Promise<boolean> {
+  if (!esNativo()) return false
+  try {
+    const { concedido } = await plugin.permisoUso()
+    return concedido
+  } catch {
+    return false
+  }
+}
+
+/** Abre el ajuste de Android "Acceso de uso" (manual, una sola vez). */
+export async function abrirAjustesUso(): Promise<boolean> {
+  if (!esNativo()) return false
+  try {
+    await plugin.abrirAjustesUso()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Arranca (o re-configura en caliente) el vigilante con las apps elegidas. */
+export async function iniciarVigilante(paquetes: string[]): Promise<boolean> {
+  if (!esNativo() || paquetes.length === 0) return false
+  try {
+    await plugin.iniciar({ paquetes })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Detiene el vigilante (y apaga el rearme al reiniciar el teléfono). */
+export async function detenerVigilante(): Promise<boolean> {
+  if (!esNativo()) return true
+  try {
+    await plugin.detener()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Estado vivo: corriendo / vigilando (pantalla siendo mantenida) / qué app cuida. */
+export async function estadoVigilante(): Promise<EstadoVigilante | null> {
+  if (!esNativo()) return null
+  try {
+    return await plugin.estado()
+  } catch {
+    return null
+  }
+}
+
+/** Apps instaladas con ícono de lanzador (para el selector). */
+export async function listarAppsInstaladas(): Promise<AppInstalada[]> {
+  if (!esNativo()) return []
+  try {
+    const { apps } = await plugin.listarApps()
+    return [...apps].sort((a, b) => a.nombre.localeCompare(b.nombre))
+  } catch {
+    return []
+  }
+}

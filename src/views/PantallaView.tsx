@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { BatteryCharging, BatteryLow, Bluetooth, Flame, Infinity as Infinito, MoonStar, PowerOff, ShieldAlert, Timer } from 'lucide-react'
 import { gestorPantalla } from '@/core/pantalla/wakeLock'
 import { vibrar } from '@/core/natives/plataforma'
+import { AppsPrimerPlano } from '@/components/pantalla/AppsPrimerPlano'
 import { Boton } from '@/components/ui/Boton'
 import { KPI } from '@/components/ui/KPI'
 import { useToast } from '@/components/ui/Toast'
@@ -11,6 +12,9 @@ import type { ModoPantalla } from '@/types'
 // 🖥️ PANTALLA — control del Wake Lock para el celular servidor:
 // mantené la pantalla encendida mientras PowerTrack esté en
 // primer plano (modo vela para atenuar y cuidar el AMOLED).
+// v1.0.4: + "Apps en primer plano" — vigilante NATIVO que
+// mantiene la pantalla mientras Termux (o las apps elegidas)
+// estén en uso, aunque PowerTrack esté cerrada.
 // Ideal: celular secundario enchufado 24/7 corriendo Termux.
 // ═══════════════════════════════════════════════════════════
 
@@ -96,8 +100,9 @@ export function PantallaView() {
           <div className="flex items-start gap-2">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              Este navegador/WebView no soporta la Wake Lock API. Abrí la versión web de PowerTrack en <b>Chrome</b> del celular
-              (mismo repo, GitHub Pages) — ahí funciona. En el APK se reactiva con el plugin nativo (próxima fase).
+              Este navegador/WebView no soporta la Wake Lock API — los modos de arriba solo funcionan en <b>Chrome</b>
+              (mismo repo, GitHub Pages). En el <b>APK</b> usá mejor <b>«Apps en primer plano»</b> (vigilante nativo
+              v1.0.4): funciona siempre y hasta para otras apps como Termux.
             </p>
           </div>
         </div>
@@ -176,6 +181,9 @@ export function PantallaView() {
         )}
       </section>
 
+      {/* v1.0.4 — vigilante nativo para otras apps (ej. Termux) */}
+      <AppsPrimerPlano />
+
       {/* Modo vela */}
       <section className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
         <div className="flex items-center justify-between gap-3">
@@ -211,6 +219,11 @@ export function PantallaView() {
         <ul className="space-y-2">
           <li>
             <b>Mientras PowerTrack esté abierto y en primer plano</b>, el sistema no apaga la pantalla — así tu Termux con pm2 y los bots de WhatsApp nunca se reinician.
+          </li>
+          <li>
+            <b>v1.0.4 — Apps en primer plano (nativo):</b> a diferencia de los modos de arriba, el vigilante corre
+            <b>fuera de la WebView</b> — funciona en el APK siempre, y sigue cuidando la pantalla mientras usás
+            <b>otras apps</b> como Termux (elegilo más arriba en «Apps en primer plano»).
           </li>
           <li>
             <b>Si cambiás de app</b> el bloqueo se libera (así funciona la API), pero al volver a PowerTrack se <b>rearma solo</b> según tu modo.
