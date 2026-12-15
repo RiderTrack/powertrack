@@ -22,6 +22,10 @@ export interface EstadoVigilante {
   cuidando: string
   /** v1.0.7 — el servicio sostiene el wake lock en modo «siempre» (como Wakey). */
   siempre: boolean
+  /** v1.0.8 — burbujita «ON» flotando ahora mismo (sostiene la pantalla desde afuera). */
+  burbuja?: boolean
+  /** v1.0.8 — ¿concedió el permiso «mostrar sobre otras apps»? */
+  permisoEncima?: boolean
 }
 
 interface PantallaVigilantePlugin {
@@ -35,6 +39,10 @@ interface PantallaVigilantePlugin {
   mantenerVentana(opciones: { mantener: boolean }): Promise<void>
   /** v1.0.7 — modo SIEMPRE: wake lock sostenido por el servicio (mecanismo de Wakey). */
   siempre(opciones: { activar: boolean }): Promise<void>
+  /** v1.0.8 — ¿tiene el permiso «mostrar sobre otras apps» (para la burbujita)? */
+  permisoEncima(): Promise<{ concedido: boolean }>
+  /** v1.0.8 — abre el ajuste «Mostrar sobre otras apps» (una sola vez). */
+  abrirAjustesEncima(): Promise<void>
 }
 
 const plugin = registerPlugin<PantallaVigilantePlugin>('PantallaVigilante')
@@ -132,6 +140,34 @@ export async function mantenerVentanaNativa(mantener: boolean): Promise<boolean>
   if (!esNativo()) return false
   try {
     await plugin.mantenerVentana({ mantener })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * v1.0.8 — ¿Ya concedió el permiso «Mostrar sobre otras apps»?
+ * Sin él, la burbujita no puede flotar sobre Termux y demás apps.
+ */
+export async function permisoEncima(): Promise<boolean> {
+  if (!esNativo()) return false
+  try {
+    const { concedido } = await plugin.permisoEncima()
+    return concedido
+  } catch {
+    return false
+  }
+}
+
+/**
+ * v1.0.8 — Abre el ajuste de Android «Mostrar sobre otras apps»,
+ * directo al renglón de PowerTrack (una sola vez).
+ */
+export async function abrirAjustesEncima(): Promise<boolean> {
+  if (!esNativo()) return false
+  try {
+    await plugin.abrirAjustesEncima()
     return true
   } catch {
     return false

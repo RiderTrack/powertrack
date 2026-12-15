@@ -121,7 +121,7 @@ jobs:
           # v1.0.4: WAKE_LOCK + FOREGROUND_SERVICE(_SPECIAL_USE) para el
           # vigilante de pantalla; RECEIVE_BOOT_COMPLETED lo rearma tras
           # reiniciar el teléfono.
-          sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <application|' "$MANIFEST"
+          sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <application|' "$MANIFEST"
           # v1.0.4: PACKAGE_USAGE_STATS (protegido) — ver qué app está en
           # primer plano. tools:ignore solo si xmlns:tools se pudo agregar.
           PERM_USO='<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />'
@@ -234,12 +234,22 @@ jobs:
           import android.content.Intent;
           import android.content.SharedPreferences;
           import android.content.pm.ServiceInfo;
+          import android.graphics.PixelFormat;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
           import android.os.Build;
           import android.os.Handler;
           import android.os.IBinder;
           import android.os.Looper;
           import android.os.PowerManager;
           import android.os.Process;
+          import android.os.SystemClock;
+          import android.provider.Settings;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.widget.TextView;
           import java.util.HashSet;
           import java.util.List;
           import java.util.Set;
@@ -264,11 +274,14 @@ jobs:
             private static volatile String cuidando = "";
             // v1.0.7 — modo SIEMPRE activo (wake lock sostenido).
             private static volatile boolean siempreOn = false;
+            // v1.0.8 — burbujita flotante visible ahora mismo.
+            private static volatile boolean burbujaOn = false;
 
             public static boolean estaCorriendo() { return corriendo; }
             public static boolean estaVigilando() { return vigilando; }
             public static String cuidandoAhora() { return cuidando == null ? "" : cuidando; }
             public static boolean estaSiempre() { return siempreOn; }
+            public static boolean estaBurbuja() { return burbujaOn; }
 
             private final Handler handler = new Handler(Looper.getMainLooper());
             private PowerManager.WakeLock wakeLock;
@@ -281,6 +294,16 @@ jobs:
             // Termux lleva abierta un rato no hay evento nuevo y sin esta
             // memoria el vigilante "no veía" la app.
             private String ultimaAppVista = null;
+
+            // v1.0.8 — BURBUJA FLOTANTE (la idea que pediste): ventanita
+            // «ON» que flota sobre la app en uso con FLAG_KEEP_SCREEN_ON —
+            // sostiene la pantalla con CUALQUIER app en primer plano
+            // (Termux incluido). Requiere el permiso «mostrar sobre
+            // otras apps» (SYSTEM_ALERT_WINDOW); se arrastra y al
+            // tocarla abre PowerTrack.
+            private View burbuja = null;
+            private int burbujaX = -1;
+            private int burbujaY = -1;
 
             private final Runnable ticker = new Runnable() {
               @Override
@@ -339,6 +362,7 @@ jobs:
               siempreOn = false;
               cuidando = "";
               handler.removeCallbacks(ticker);
+              ocultarBurbuja();
               soltar();
               super.onDestroy();
             }
@@ -354,32 +378,44 @@ jobs:
             }
 
             private void revisar() {
-              // v1.0.7 — modo SIEMPRE: bloqueo sostenido sin mirar qué
-              // app está en primer plano (mismo mecanismo que Wakey).
-              if (modoSiempre) {
-                if (wakeLock == null) adquirir();
-                cuidando = "siempre";
-                return;
-              }
               // v1.0.6 — PowerTrack en primer plano también cuenta (sin
               // permiso de uso): así el modo "Siempre" funciona en el APK.
               boolean propia = propiaEnPrimerPlano();
-              boolean mantener = propia;
-              String actual = null;
-              if (!mantener) {
-                actual = appEnPrimerPlano();
-                mantener = actual != null && elegidas.contains(actual);
+              boolean mantener;
+              String nuevaCuidando;
+              if (modoSiempre) {
+                // v1.0.7 — modo SIEMPRE: bloqueo sostenido sin mirar qué
+                // app está en primer plano (mismo mecanismo que Wakey).
+                mantener = true;
+                nuevaCuidando = "siempre";
+              } else {
+                mantener = propia;
+                String actual = null;
+                if (!mantener) {
+                  actual = appEnPrimerPlano();
+                  mantener = actual != null && elegidas.contains(actual);
+                }
+                if (propia) {
+                  nuevaCuidando = getPackageName();
+                } else {
+                  nuevaCuidando = mantener && actual != null ? actual : "";
+                }
               }
               if (mantener && wakeLock == null) {
                 adquirir();
               } else if (!mantener && wakeLock != null) {
                 soltar();
               }
-              if (propia) {
-                cuidando = getPackageName();
+              // v1.0.8 — BURBUJA: mientras sostiene la pantalla y PowerTrack
+              // NO está en primer plano, la burbujita «ON» flota sobre la
+              // app en uso — su ventana sostiene la pantalla desde afuera
+              // (con Termux o cualquier otra app abierta).
+              if (mantener && !propia) {
+                mostrarBurbuja();
               } else {
-                cuidando = mantener && actual != null ? actual : "";
+                ocultarBurbuja();
               }
+              cuidando = nuevaCuidando;
             }
 
             /** ¿La propia PowerTrack está en primer plano? Sin permisos. */
@@ -404,7 +440,7 @@ jobs:
               try {
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                 if (pm == null) return;
-                wakeLock = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "powertrack:vigilante");
+                wakeLock = pm.newWakeLock(PowerManager.FULL_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "powertrack:vigilante");
                 wakeLock.setReferenceCounted(false);
                 wakeLock.acquire();
                 vigilando = true;
@@ -458,6 +494,104 @@ jobs:
               } catch (Throwable t) {
                 return null;
               }
+            }
+
+            /** v1.0.8 — muestra la burbujita verde «ON» (encendido). */
+            private void mostrarBurbuja() {
+              if (burbuja != null) return;
+              if (Build.VERSION.SDK_INT < 26) return;
+              try {
+                if (!Settings.canDrawOverlays(this)) return;
+                final WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+                if (wm == null) return;
+                final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                final float dens = dm.density;
+                final int lado = Math.round(46f * dens);
+                final TextView tv = new TextView(this);
+                tv.setText("ON");
+                tv.setTextColor(0xFFFFFFFF);
+                tv.setTextSize(13);
+                tv.setTypeface(Typeface.DEFAULT_BOLD);
+                tv.setGravity(Gravity.CENTER);
+                GradientDrawable fondo = new GradientDrawable();
+                fondo.setShape(GradientDrawable.OVAL);
+                fondo.setColor(0xFF16A34A);
+                fondo.setStroke(Math.round(2f * dens), 0x99FFFFFF);
+                tv.setBackground(fondo);
+                final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    lado, lado,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                      | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                      | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    PixelFormat.TRANSLUCENT);
+                lp.gravity = Gravity.TOP | Gravity.START;
+                if (burbujaX < 0 || burbujaY < 0) {
+                  burbujaX = Math.max(0, dm.widthPixels - lado - Math.round(16f * dens));
+                  burbujaY = Math.round(90f * dens);
+                }
+                lp.x = burbujaX;
+                lp.y = burbujaY;
+                tv.setOnTouchListener(new View.OnTouchListener() {
+                  private float x0 = 0f, y0 = 0f;
+                  private int px0 = 0, py0 = 0;
+                  private boolean movido = false;
+                  private long t0 = 0L;
+                  @Override
+                  public boolean onTouch(View v, MotionEvent ev) {
+                    switch (ev.getActionMasked()) {
+                      case MotionEvent.ACTION_DOWN:
+                        x0 = ev.getRawX();
+                        y0 = ev.getRawY();
+                        px0 = lp.x;
+                        py0 = lp.y;
+                        movido = false;
+                        t0 = SystemClock.uptimeMillis();
+                        return true;
+                      case MotionEvent.ACTION_MOVE:
+                        float dx = ev.getRawX() - x0;
+                        float dy = ev.getRawY() - y0;
+                        if (Math.abs(dx) > 8f || Math.abs(dy) > 8f) movido = true;
+                        lp.x = px0 + (int) dx;
+                        lp.y = py0 + (int) dy;
+                        try { wm.updateViewLayout(tv, lp); } catch (Throwable ignored) { }
+                        return true;
+                      case MotionEvent.ACTION_UP:
+                        burbujaX = lp.x;
+                        burbujaY = lp.y;
+                        if (!movido && (SystemClock.uptimeMillis() - t0) < 500L) abrirApp();
+                        return true;
+                      default:
+                        return false;
+                    }
+                  }
+                });
+                wm.addView(tv, lp);
+                burbuja = tv;
+                burbujaOn = true;
+              } catch (Throwable ignored) { }
+            }
+
+            /** v1.0.8 — quita la burbujita. */
+            private void ocultarBurbuja() {
+              if (burbuja == null) return;
+              try {
+                WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+                if (wm != null) wm.removeView(burbuja);
+              } catch (Throwable ignored) { }
+              burbuja = null;
+              burbujaOn = false;
+            }
+
+            /** v1.0.8 — al tocar la burbujita: abre PowerTrack. */
+            private void abrirApp() {
+              try {
+                Intent abrir = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                if (abrir != null) {
+                  abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                  startActivity(abrir);
+                }
+              } catch (Throwable ignored) { }
             }
 
             private void crearCanal() {
@@ -576,6 +710,7 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.SharedPreferences;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Process;
           import android.provider.Settings;
@@ -621,6 +756,37 @@ jobs:
                 call.resolve();
               } catch (Throwable t) {
                 call.reject("no-pude-abrir-los-ajustes-de-uso");
+              }
+            }
+
+            /**
+             * v1.0.8 — ¿concedió el permiso «mostrar sobre otras apps»?
+             * (sin él la burbujita no puede flotar).
+             */
+            @PluginMethod
+            public void permisoEncima(PluginCall call) {
+              boolean ok = false;
+              try {
+                ok = Settings.canDrawOverlays(getContext());
+              } catch (Throwable ignored) { }
+              JSObject r = new JSObject();
+              r.put("concedido", ok);
+              call.resolve(r);
+            }
+
+            /**
+             * v1.0.8 — abre el ajuste de Android «Mostrar sobre otras
+             * apps» directo al renglón de PowerTrack (una sola vez).
+             */
+            @PluginMethod
+            public void abrirAjustesEncima(PluginCall call) {
+              try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getContext().getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+                call.resolve();
+              } catch (Throwable t) {
+                call.reject("no-pude-abrir-el-permiso-de-mostrar-encima");
               }
             }
 
@@ -693,6 +859,10 @@ jobs:
               r.put("vigilando", VigilanteService.estaVigilando());
               r.put("cuidando", VigilanteService.cuidandoAhora());
               r.put("siempre", VigilanteService.estaSiempre());
+              r.put("burbuja", VigilanteService.estaBurbuja());
+              try {
+                r.put("permisoEncima", Settings.canDrawOverlays(getContext()));
+              } catch (Throwable ignored) { }
               call.resolve(r);
             }
 
@@ -1171,7 +1341,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. v1.0.3: actualización 100% in-app (descarga con barra de progreso + instalador directo, sin navegador). v1.0.4: 📱 PANTALLA ENCENDIDA mientras Termux o las apps que elijas estén en primer plano — activá «Apps en primer plano» en la pestaña Pantalla (pide permiso de uso una sola vez y se rearma al reiniciar el teléfono). v1.0.5: 🔔 RECORDATORIO DE LECTURA — pestaña Luz → «Recordatorio de lectura»: elegí la hora y PowerTrack te avisa TODOS los días para que no se te pase anotar el medidor; suena aunque la app esté cerrada y se rearma al reiniciar el teléfono (con botón «Probar aviso» para verificarlo). v1.0.6: 🛠️ FIX DEL MODO «SIEMPRE» — ahora es NATIVO (FLAG_KEEP_SCREEN_ON) y funciona en el APK (la WebView no soporta la Wake Lock API, por eso antes se apagaba a los 15 s); el vigilante ahora también cuida PowerTrack aunque falte el permiso de uso y detecta mejor qué app está en primer plano (Termux abierta hace rato). v1.0.7: 🔥 MODO «SIEMPRE» A PRUEBA DE TODO — mismo mecanismo que las apps «keep screen on» de pago: un SERVICIO nativo sostiene el wake lock de pantalla TODO el tiempo (incluso con PowerTrack en segundo plano o cerrada), se rearma solo al reiniciar el teléfono y convive con «Apps en primer plano»."
+          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. v1.0.3: actualización 100% in-app (descarga con barra de progreso + instalador directo, sin navegador). v1.0.4: 📱 PANTALLA ENCENDIDA mientras Termux o las apps que elijas estén en primer plano — activá «Apps en primer plano» en la pestaña Pantalla (pide permiso de uso una sola vez y se rearma al reiniciar el teléfono). v1.0.5: 🔔 RECORDATORIO DE LECTURA — pestaña Luz → «Recordatorio de lectura»: elegí la hora y PowerTrack te avisa TODOS los días para que no se te pase anotar el medidor; suena aunque la app esté cerrada y se rearma al reiniciar el teléfono (con botón «Probar aviso» para verificarlo). v1.0.6: 🛠️ FIX DEL MODO «SIEMPRE» — ahora es NATIVO (FLAG_KEEP_SCREEN_ON) y funciona en el APK (la WebView no soporta la Wake Lock API, por eso antes se apagaba a los 15 s); el vigilante ahora también cuida PowerTrack aunque falte el permiso de uso y detecta mejor qué app está en primer plano (Termux abierta hace rato). v1.0.7: 🔥 MODO «SIEMPRE» A PRUEBA DE TODO — mismo mecanismo que las apps «keep screen on» de pago: un SERVICIO nativo sostiene el wake lock de pantalla TODO el tiempo (incluso con PowerTrack en segundo plano o cerrada), se rearma solo al reiniciar el teléfono y convive con «Apps en primer plano». v1.0.8: 🟢 BURBUJA FLOTANTE (la idea que vos me diste) — mientras sostiene la pantalla, una burbujita verde «ON» aparece sobre la app que estés usando (Termux incluido) y desde ahí la pantalla NO se apaga; arrastrala donde quieras y tocala para volver a PowerTrack. Pedí UNA sola vez el permiso «Mostrar sobre otras apps» — el botón amarillo aparece solito en la pestaña Pantalla. Wake lock del servicio reforzado."
           gh release create "build-${{ github.run_number }}" PowerTrack.apk \
             --title "PowerTrack v${VERSION} · build ${{ github.run_number }}" \
             --notes "$NOTAS" \

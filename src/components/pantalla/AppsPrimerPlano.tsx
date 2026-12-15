@@ -41,6 +41,7 @@ export function AppsPrimerPlano() {
   const [corriendo, setCorriendo] = useState(false)
   const [vigilando, setVigilando] = useState(false)
   const [cuidando, setCuidando] = useState('')
+  const [burbuja, setBurbuja] = useState(false)
   const [pickerAbierto, setPickerAbierto] = useState(false)
   const [apps, setApps] = useState<AppInstalada[]>([])
   const [cargandoLista, setCargandoLista] = useState(false)
@@ -55,6 +56,7 @@ export function AppsPrimerPlano() {
         setCorriendo(e.corriendo)
         setVigilando(e.vigilando)
         setCuidando(e.cuidando)
+        setBurbuja(e.burbuja === true)
       }
     })
   }, [nativo])
@@ -68,6 +70,7 @@ export function AppsPrimerPlano() {
           setCorriendo(e.corriendo)
           setVigilando(e.vigilando)
           setCuidando(e.cuidando)
+          setBurbuja(e.burbuja === true)
         }
       })
     }, 4000)
@@ -175,11 +178,12 @@ export function AppsPrimerPlano() {
     if (!nativo) return 'Solo disponible en la app Android (APK)'
     if (!activado) return 'Apagado'
     if (!corriendo) return 'Reiniciando el vigilante…'
+    if (burbuja) return 'Cuidando pantalla · burbujita 🟢 ON sobre la app en uso'
     if (vigilando && nombreCuidando) return `Cuidando pantalla · ${nombreCuidando}`
     if (vigilando) return 'Cuidando pantalla'
     if (permiso === false) return 'Cuidando PowerTrack · falta permiso para otras apps'
     return 'Vigilando — abrí una app elegida y la pantalla no se apaga'
-  }, [nativo, activado, corriendo, permiso, vigilando, nombreCuidando])
+  }, [nativo, activado, corriendo, permiso, vigilando, burbuja, nombreCuidando])
 
   const filtradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
@@ -198,7 +202,8 @@ export function AppsPrimerPlano() {
           </h2>
           <p className="mt-0.5 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
             Vigilante <b>nativo</b>: la pantalla queda encendida mientras <b>PowerTrack</b> o las apps que elijas
-            (ej. <b>Termux</b>) estén en uso — aunque la app esté cerrada.
+            (ej. <b>Termux</b>) estén en uso — aunque la app esté cerrada. Con el permiso de la burbujita, una
+            <b> bolita verde «ON»</b> flota sobre la app en uso y la pantalla <b>no se apaga</b>.
           </p>
         </div>
         <button
@@ -223,8 +228,9 @@ export function AppsPrimerPlano() {
       <div className="mt-3 flex items-center gap-2 rounded-xl bg-neutral-50 px-3 py-2 dark:bg-neutral-800/60">
         <span
           className={`h-2 w-2 shrink-0 rounded-full ${
-            activado ? (vigilando ? 'bg-acento' : 'bg-blue-400') : 'bg-neutral-400'
-          }`}
+            activado ? (burbuja || vigilando ? 'bg-acento' : 'bg-blue-400') : 'bg-neutral-400'
+          }`
+        }
         />
         <p className="text-xs font-medium text-neutral-600 dark:text-neutral-300">{estadoTexto}</p>
       </div>
@@ -285,7 +291,8 @@ export function AppsPrimerPlano() {
       {nativo && activado && (
         <p className="mt-2 text-[11px] leading-relaxed text-neutral-400 dark:text-neutral-500">
           Vas a ver una notificación silenciosa «PowerTrack · pantalla cuidada» — es el aviso de Android para que no
-          cierre el vigilante. Si reiniciás el teléfono, se rearma solo.
+          cierre el vigilante. Si reiniciás el teléfono, se rearma solo. Si concediste el permiso de la burbujita,
+          esa verde «ON» que flota sobre la app en uso es la que sostiene la pantalla — arrastrala donde quieras.
         </p>
       )}
 

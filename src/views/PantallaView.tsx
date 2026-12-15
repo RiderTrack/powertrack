@@ -3,6 +3,7 @@ import { BatteryCharging, BatteryLow, Bluetooth, Flame, Infinity as Infinito, Mo
 import { gestorPantalla } from '@/core/pantalla/wakeLock'
 import { vibrar } from '@/core/natives/plataforma'
 import { AppsPrimerPlano } from '@/components/pantalla/AppsPrimerPlano'
+import { PermisoBurbuja } from '@/components/pantalla/PermisoBurbuja'
 import { Boton } from '@/components/ui/Boton'
 import { KPI } from '@/components/ui/KPI'
 import { useToast } from '@/components/ui/Toast'
@@ -20,7 +21,7 @@ import type { ModoPantalla } from '@/types'
 
 const MODOS: Array<{ id: ModoPantalla; etiqueta: string; icono: typeof PowerOff; ayuda: string }> = [
   { id: 'apagado', etiqueta: 'Apagado', icono: PowerOff, ayuda: 'sin bloqueo — la pantalla duerme normal' },
-  { id: 'siempre', etiqueta: 'Siempre', icono: Infinito, ayuda: 'pantalla encendida TODO el tiempo — en el APK la sostiene un servicio nativo (como Wakey), incluso con la app en segundo plano' },
+  { id: 'siempre', etiqueta: 'Siempre', icono: Infinito, ayuda: 'pantalla encendida TODO el tiempo — el servicio nativo la sostiene y una burbujita verde «ON» flota sobre la app que uses (necesita el permiso «Mostrar sobre otras apps», el botón amarillo lo pide)' },
   { id: 'cargando', etiqueta: 'Cargando', icono: BatteryCharging, ayuda: 'solo mientras esté enchufado al cargador' },
   { id: 'bluetooth', etiqueta: 'Bluetooth', icono: Bluetooth, ayuda: 'mientras haya Bluetooth disponible (experimental)' },
   { id: 'temporizador', etiqueta: 'Temporizador', icono: Timer, ayuda: 'durante N minutos con cuenta regresiva' },
@@ -47,7 +48,7 @@ export function PantallaView() {
         mostrar('Pantalla: bloqueo liberado', 'info')
         break
       case 'siempre':
-        mostrar('Pantalla SIEMPRE encendida — hasta con la app en segundo plano (nativo)', 'ok', 3600)
+        mostrar('Pantalla SIEMPRE encendida — nativo + burbujita 🟢 sobre la app que uses', 'ok', 3600)
         break
       case 'cargando':
         mostrar(
@@ -181,6 +182,9 @@ export function PantallaView() {
         )}
       </section>
 
+      {/* v1.0.8 — permiso de la burbujita (aparece solo si falta) */}
+      <PermisoBurbuja />
+
       {/* v1.0.4 — vigilante nativo para otras apps (ej. Termux) */}
       <AppsPrimerPlano />
 
@@ -218,9 +222,15 @@ export function PantallaView() {
         <h2 className="mb-2 text-sm font-bold uppercase tracking-wider text-neutral-400">Cómo funciona</h2>
         <ul className="space-y-2">
           <li>
-            <b>Modo «Siempre» (v1.0.7, nativo — mismo mecanismo que Wakey):</b> un servicio propio sostiene la pantalla
-            encendida <b>todo el tiempo</b>, incluso con PowerTrack en segundo plano o cerrada — y se rearma solo al
+            <b>Modo «Siempre» (v1.0.7/v1.0.8, nativo):</b> un servicio propio sostiene la pantalla encendida{' '}
+            <b>todo el tiempo</b>, incluso con PowerTrack en segundo plano o cerrada — y se rearma solo al
             reiniciar el teléfono. Así tu Termux con pm2 y los bots de WhatsApp nunca se reinician.
+          </li>
+          <li>
+            <b>Burbuja flotante (v1.0.8, 🟢):</b> mientras sostiene la pantalla con otra app en uso, una{' '}
+            <b>burbujita verde «ON»</b> flota sobre Termux (o la app que estés cuidando): <b>arrastrala</b>{' '}
+            donde quieras y <b>tocala</b> para volver a PowerTrack. Requiere el permiso{' '}
+            <b>«Mostrar sobre otras apps»</b> (una sola vez) — el aviso amarillo de arriba aparece si falta.
           </li>
           <li>
             <b>v1.0.4 — Apps en primer plano (nativo):</b> a diferencia de los modos de arriba, el vigilante corre
