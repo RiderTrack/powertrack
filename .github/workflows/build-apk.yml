@@ -254,6 +254,7 @@ jobs:
           public class VigilanteService extends Service {
 
             public static final String EXTRA_PAQUETES = "paquetes";
+            public static final String EXTRA_SIEMPRE = "siempre";
             private static final String PREFS = "powertrack";
             private static final String CANAL = "vigilante_pantalla";
             private static final int ID_NOTIFICACION = 501;
@@ -261,14 +262,20 @@ jobs:
             private static volatile boolean corriendo = false;
             private static volatile boolean vigilando = false;
             private static volatile String cuidando = "";
+            // v1.0.7 — modo SIEMPRE activo (wake lock sostenido).
+            private static volatile boolean siempreOn = false;
 
             public static boolean estaCorriendo() { return corriendo; }
             public static boolean estaVigilando() { return vigilando; }
             public static String cuidandoAhora() { return cuidando == null ? "" : cuidando; }
+            public static boolean estaSiempre() { return siempreOn; }
 
             private final Handler handler = new Handler(Looper.getMainLooper());
             private PowerManager.WakeLock wakeLock;
             private final Set<String> elegidas = new HashSet<String>();
+            // v1.0.7 — modo SIEMPRE: sostiene el wake lock sin mirar qué
+            // app está abierta (mecanismo de las apps "keep screen on").
+            private boolean modoSiempre = false;
             // v1.0.6 — memoria de la última app vista en primer plano:
             // queryEvents solo devuelve los últimos segundos, así que si
             // Termux lleva abierta un rato no hay evento nuevo y sin esta
@@ -299,14 +306,23 @@ jobs:
               if (paquetes != null && paquetes.length > 0) {
                 elegidas.clear();
                 for (String p : paquetes) { if (p != null) elegidas.add(p); }
-                prefs.edit().putStringSet("vigilante_paquetes", elegidas).putBoolean("vigilante_activo", true).apply();
+                prefs.edit().putStringSet("vigilante_paquetes", elegidas).apply();
               } else {
                 Set<String> guardadas = prefs.getStringSet("vigilante_paquetes", null);
                 elegidas.clear();
                 if (guardadas != null) elegidas.addAll(guardadas);
               }
+              // v1.0.7 — modo SIEMPRE (mecanismo de Wakey): wake lock
+              // sostenido sin importar qué app esté abierta. Se puede
+              // re-configurar en caliente (re-startService con extras).
+              if (intent != null && intent.hasExtra(EXTRA_SIEMPRE)) {
+                prefs.edit().putBoolean("vigilante_siempre", intent.getBooleanExtra(EXTRA_SIEMPRE, false)).apply();
+              }
+              modoSiempre = prefs.getBoolean("vigilante_siempre", false);
+              prefs.edit().putBoolean("vigilante_activo", true).apply();
               arrancarEnPrimerPlano();
               corriendo = true;
+              siempreOn = modoSiempre;
               // v1.0.6 — siembrar la memoria con la app que YA está en
               // primer plano (cobertura de los últimos 2 h): así el
               // vigilante arranca sabiendo qué app se está usando.
@@ -320,6 +336,7 @@ jobs:
             public void onDestroy() {
               corriendo = false;
               vigilando = false;
+              siempreOn = false;
               cuidando = "";
               handler.removeCallbacks(ticker);
               soltar();
@@ -337,6 +354,13 @@ jobs:
             }
 
             private void revisar() {
+              // v1.0.7 — modo SIEMPRE: bloqueo sostenido sin mirar qué
+              // app está en primer plano (mismo mecanismo que Wakey).
+              if (modoSiempre) {
+                if (wakeLock == null) adquirir();
+                cuidando = "siempre";
+                return;
+              }
               // v1.0.6 — PowerTrack en primer plano también cuenta (sin
               // permiso de uso): así el modo "Siempre" funciona en el APK.
               boolean propia = propiaEnPrimerPlano();
@@ -459,7 +483,9 @@ jobs:
                 nb = new Notification.Builder(this);
               }
               String texto;
-              if (vigilando && cuidando != null && cuidando.length() > 0) {
+              if (modoSiempre) {
+                texto = "Pantalla encendida (modo siempre)";
+              } else if (vigilando && cuidando != null && cuidando.length() > 0) {
                 texto = "Pantalla encendida · " + nombreCorto(cuidando);
               } else {
                 texto = "Vigilando las apps elegidas…";
@@ -526,6 +552,10 @@ jobs:
                   if (paquetes != null && !paquetes.isEmpty()) {
                     servicio.putExtra(VigilanteService.EXTRA_PAQUETES, paquetes.toArray(new String[0]));
                   }
+                  // v1.0.7 — rearmar también el modo «siempre» tras reiniciar.
+                  if (prefs.getBoolean("vigilante_siempre", false)) {
+                    servicio.putExtra(VigilanteService.EXTRA_SIEMPRE, true);
+                  }
                   if (Build.VERSION.SDK_INT >= 26) {
                     context.startForegroundService(servicio);
                   } else {
@@ -545,6 +575,7 @@ jobs:
           import android.app.AppOpsManager;
           import android.content.Context;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.os.Build;
           import android.os.Process;
           import android.provider.Settings;
@@ -555,6 +586,7 @@ jobs:
           import com.getcapacitor.PluginMethod;
           import com.getcapacitor.annotation.CapacitorPlugin;
           import java.util.HashSet;
+          import java.util.Set;
 
           /**
            * v1.0.4 — plugin "PantallaVigilante": puente JS ⇄ VigilanteService.
@@ -594,6 +626,7 @@ jobs:
 
             @PluginMethod
             public void iniciar(PluginCall call) {
+              boolean siempre = Boolean.TRUE.equals(call.getBoolean("siempre", Boolean.FALSE));
               HashSet<String> set = new HashSet<String>();
               try {
                 JSArray paquetes = call.getArray("paquetes");
@@ -606,12 +639,17 @@ jobs:
                   }
                 }
               } catch (Throwable ignored) { }
-              if (set.isEmpty()) {
+              if (set.isEmpty() && !siempre) {
                 call.reject("sin-paquetes");
                 return;
               }
               Intent servicio = new Intent(getContext(), VigilanteService.class);
-              servicio.putExtra(VigilanteService.EXTRA_PAQUETES, set.toArray(new String[0]));
+              if (!set.isEmpty()) {
+                servicio.putExtra(VigilanteService.EXTRA_PAQUETES, set.toArray(new String[0]));
+              }
+              if (siempre) {
+                servicio.putExtra(VigilanteService.EXTRA_SIEMPRE, true);
+              }
               try {
                 if (Build.VERSION.SDK_INT >= 26) {
                   getContext().startForegroundService(servicio);
@@ -627,11 +665,23 @@ jobs:
             @PluginMethod
             public void detener(PluginCall call) {
               try {
-                getContext().stopService(new Intent(getContext(), VigilanteService.class));
-              } catch (Throwable ignored) { }
-              try {
-                getContext().getSharedPreferences("powertrack", Context.MODE_PRIVATE)
-                  .edit().putBoolean("vigilante_activo", false).apply();
+                Context ctx = getContext();
+                SharedPreferences prefs = ctx.getSharedPreferences("powertrack", Context.MODE_PRIVATE);
+                if (prefs.getBoolean("vigilante_siempre", false)) {
+                  // v1.0.7 — el modo «Siempre» sigue encendido: el servicio
+                  // sigue vivo, pero ya sin vigilar apps elegidas.
+                  prefs.edit().putStringSet("vigilante_paquetes", new HashSet<String>()).apply();
+                  Intent servicio = new Intent(ctx, VigilanteService.class);
+                  servicio.putExtra(VigilanteService.EXTRA_SIEMPRE, true);
+                  if (Build.VERSION.SDK_INT >= 26) {
+                    ctx.startForegroundService(servicio);
+                  } else {
+                    ctx.startService(servicio);
+                  }
+                } else {
+                  ctx.stopService(new Intent(ctx, VigilanteService.class));
+                  prefs.edit().putBoolean("vigilante_activo", false).apply();
+                }
               } catch (Throwable ignored) { }
               call.resolve();
             }
@@ -642,6 +692,7 @@ jobs:
               r.put("corriendo", VigilanteService.estaCorriendo());
               r.put("vigilando", VigilanteService.estaVigilando());
               r.put("cuidando", VigilanteService.cuidandoAhora());
+              r.put("siempre", VigilanteService.estaSiempre());
               call.resolve(r);
             }
 
@@ -674,6 +725,55 @@ jobs:
                 call.resolve(r);
               } catch (Throwable t) {
                 call.reject("no-pude-listar-las-apps");
+              }
+            }
+
+            /**
+             * v1.0.7 — MODO SIEMPRE (mecanismo de Wakey): activa/desactiva
+             * el wake lock sostenido del VigilanteService. Con activar=true
+             * arranca el servicio si no estaba; con activar=false lo
+             * re-configura (o lo detiene si no hay apps elegidas).
+             */
+            @PluginMethod
+            public void siempre(PluginCall call) {
+              try {
+                boolean activar = Boolean.TRUE.equals(call.getBoolean("activar", Boolean.TRUE));
+                Context ctx = getContext();
+                SharedPreferences prefs = ctx.getSharedPreferences("powertrack", Context.MODE_PRIVATE);
+                prefs.edit().putBoolean("vigilante_siempre", activar).apply();
+                if (activar) {
+                  Intent servicio = new Intent(ctx, VigilanteService.class);
+                  servicio.putExtra(VigilanteService.EXTRA_SIEMPRE, true);
+                  if (Build.VERSION.SDK_INT >= 26) {
+                    ctx.startForegroundService(servicio);
+                  } else {
+                    ctx.startService(servicio);
+                  }
+                } else {
+                  Set<String> paquetes = prefs.getStringSet("vigilante_paquetes", null);
+                  boolean hayPaquetes = paquetes != null && !paquetes.isEmpty();
+                  if (VigilanteService.estaCorriendo()) {
+                    if (hayPaquetes) {
+                      // sigue vigilando las apps elegidas — solo se quita
+                      // el modo siempre (re-configura en caliente).
+                      Intent servicio = new Intent(ctx, VigilanteService.class);
+                      servicio.putExtra(VigilanteService.EXTRA_SIEMPRE, false);
+                      if (Build.VERSION.SDK_INT >= 26) {
+                        ctx.startForegroundService(servicio);
+                      } else {
+                        ctx.startService(servicio);
+                      }
+                    } else {
+                      ctx.stopService(new Intent(ctx, VigilanteService.class));
+                      prefs.edit().putBoolean("vigilante_activo", false).apply();
+                    }
+                  } else {
+                    prefs.edit().putBoolean("vigilante_activo", false).apply();
+                  }
+                }
+                call.resolve();
+              } catch (Throwable t) {
+                call.reject("no-pude-cambiar-el-modo-siempre");
               }
             }
 
@@ -1071,7 +1171,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. v1.0.3: actualización 100% in-app (descarga con barra de progreso + instalador directo, sin navegador). v1.0.4: 📱 PANTALLA ENCENDIDA mientras Termux o las apps que elijas estén en primer plano — activá «Apps en primer plano» en la pestaña Pantalla (pide permiso de uso una sola vez y se rearma al reiniciar el teléfono). v1.0.5: 🔔 RECORDATORIO DE LECTURA — pestaña Luz → «Recordatorio de lectura»: elegí la hora y PowerTrack te avisa TODOS los días para que no se te pase anotar el medidor; suena aunque la app esté cerrada y se rearma al reiniciar el teléfono (con botón «Probar aviso» para verificarlo). v1.0.6: 🛠️ FIX DEL MODO «SIEMPRE» — ahora es NATIVO (FLAG_KEEP_SCREEN_ON) y funciona en el APK (la WebView no soporta la Wake Lock API, por eso antes se apagaba a los 15 s); el vigilante ahora también cuida PowerTrack aunque falte el permiso de uso y detecta mejor qué app está en primer plano (Termux abierta hace rato)."
+          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. v1.0.3: actualización 100% in-app (descarga con barra de progreso + instalador directo, sin navegador). v1.0.4: 📱 PANTALLA ENCENDIDA mientras Termux o las apps que elijas estén en primer plano — activá «Apps en primer plano» en la pestaña Pantalla (pide permiso de uso una sola vez y se rearma al reiniciar el teléfono). v1.0.5: 🔔 RECORDATORIO DE LECTURA — pestaña Luz → «Recordatorio de lectura»: elegí la hora y PowerTrack te avisa TODOS los días para que no se te pase anotar el medidor; suena aunque la app esté cerrada y se rearma al reiniciar el teléfono (con botón «Probar aviso» para verificarlo). v1.0.6: 🛠️ FIX DEL MODO «SIEMPRE» — ahora es NATIVO (FLAG_KEEP_SCREEN_ON) y funciona en el APK (la WebView no soporta la Wake Lock API, por eso antes se apagaba a los 15 s); el vigilante ahora también cuida PowerTrack aunque falte el permiso de uso y detecta mejor qué app está en primer plano (Termux abierta hace rato). v1.0.7: 🔥 MODO «SIEMPRE» A PRUEBA DE TODO — mismo mecanismo que las apps «keep screen on» de pago: un SERVICIO nativo sostiene el wake lock de pantalla TODO el tiempo (incluso con PowerTrack en segundo plano o cerrada), se rearma solo al reiniciar el teléfono y convive con «Apps en primer plano»."
           gh release create "build-${{ github.run_number }}" PowerTrack.apk \
             --title "PowerTrack v${VERSION} · build ${{ github.run_number }}" \
             --notes "$NOTAS" \

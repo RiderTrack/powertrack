@@ -20,7 +20,7 @@ import type { ModoPantalla } from '@/types'
 
 const MODOS: Array<{ id: ModoPantalla; etiqueta: string; icono: typeof PowerOff; ayuda: string }> = [
   { id: 'apagado', etiqueta: 'Apagado', icono: PowerOff, ayuda: 'sin bloqueo — la pantalla duerme normal' },
-  { id: 'siempre', etiqueta: 'Siempre', icono: Infinito, ayuda: 'pantalla encendida mientras la app esté en primer plano' },
+  { id: 'siempre', etiqueta: 'Siempre', icono: Infinito, ayuda: 'pantalla encendida TODO el tiempo — en el APK la sostiene un servicio nativo (como Wakey), incluso con la app en segundo plano' },
   { id: 'cargando', etiqueta: 'Cargando', icono: BatteryCharging, ayuda: 'solo mientras esté enchufado al cargador' },
   { id: 'bluetooth', etiqueta: 'Bluetooth', icono: Bluetooth, ayuda: 'mientras haya Bluetooth disponible (experimental)' },
   { id: 'temporizador', etiqueta: 'Temporizador', icono: Timer, ayuda: 'durante N minutos con cuenta regresiva' },
@@ -47,7 +47,7 @@ export function PantallaView() {
         mostrar('Pantalla: bloqueo liberado', 'info')
         break
       case 'siempre':
-        mostrar('Pantalla SIEMPRE encendida mientras la app esté abierta', 'ok', 3200)
+        mostrar('Pantalla SIEMPRE encendida — hasta con la app en segundo plano (nativo)', 'ok', 3600)
         break
       case 'cargando':
         mostrar(
@@ -101,8 +101,8 @@ export function PantallaView() {
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
               Este navegador/WebView no soporta la Wake Lock API — los modos de arriba solo funcionan en <b>Chrome</b>
-              (mismo repo, GitHub Pages). En el <b>APK</b> usá mejor <b>«Apps en primer plano»</b> (vigilante nativo
-              v1.0.4): funciona siempre y hasta para otras apps como Termux.
+              (mismo repo, GitHub Pages). En el <b>APK</b> usá <b>«Siempre»</b> o <b>«Apps en primer plano»</b>
+              (nativos): funcionan siempre y hasta para otras apps como Termux.
             </p>
           </div>
         </div>
@@ -218,7 +218,9 @@ export function PantallaView() {
         <h2 className="mb-2 text-sm font-bold uppercase tracking-wider text-neutral-400">Cómo funciona</h2>
         <ul className="space-y-2">
           <li>
-            <b>Mientras PowerTrack esté abierto y en primer plano</b>, el sistema no apaga la pantalla — así tu Termux con pm2 y los bots de WhatsApp nunca se reinician.
+            <b>Modo «Siempre» (v1.0.7, nativo — mismo mecanismo que Wakey):</b> un servicio propio sostiene la pantalla
+            encendida <b>todo el tiempo</b>, incluso con PowerTrack en segundo plano o cerrada — y se rearma solo al
+            reiniciar el teléfono. Así tu Termux con pm2 y los bots de WhatsApp nunca se reinician.
           </li>
           <li>
             <b>v1.0.4 — Apps en primer plano (nativo):</b> a diferencia de los modos de arriba, el vigilante corre

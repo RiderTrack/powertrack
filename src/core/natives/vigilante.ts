@@ -20,17 +20,21 @@ export interface EstadoVigilante {
   corriendo: boolean
   vigilando: boolean
   cuidando: string
+  /** v1.0.7 — el servicio sostiene el wake lock en modo «siempre» (como Wakey). */
+  siempre: boolean
 }
 
 interface PantallaVigilantePlugin {
   permisoUso(): Promise<{ concedido: boolean }>
   abrirAjustesUso(): Promise<void>
-  iniciar(opciones: { paquetes: string[] }): Promise<void>
+  iniciar(opciones: { paquetes: string[]; siempre?: boolean }): Promise<void>
   detener(): Promise<void>
   estado(): Promise<EstadoVigilante>
   listarApps(): Promise<{ apps: AppInstalada[] }>
   /** v1.0.6 — FLAG_KEEP_SCREEN_ON en la ventana de PowerTrack (sin permisos). */
   mantenerVentana(opciones: { mantener: boolean }): Promise<void>
+  /** v1.0.7 — modo SIEMPRE: wake lock sostenido por el servicio (mecanismo de Wakey). */
+  siempre(opciones: { activar: boolean }): Promise<void>
 }
 
 const plugin = registerPlugin<PantallaVigilantePlugin>('PantallaVigilante')
@@ -97,6 +101,23 @@ export async function listarAppsInstaladas(): Promise<AppInstalada[]> {
     return [...apps].sort((a, b) => a.nombre.localeCompare(b.nombre))
   } catch {
     return []
+  }
+}
+
+/**
+ * v1.0.7 — MODO SIEMPRE (mismo mecanismo que Wakey): el servicio
+ * nativo sostiene un wake lock de pantalla encendida SIN importar
+ * qué app esté abierta — funciona hasta con PowerTrack en segundo
+ * plano o en la pantalla de inicio. Con activar=false se apaga
+ * (y el servicio se detiene del todo si no hay apps elegidas).
+ */
+export async function activarSiempreNativo(activar: boolean): Promise<boolean> {
+  if (!esNativo()) return false
+  try {
+    await plugin.siempre({ activar })
+    return true
+  } catch {
+    return false
   }
 }
 

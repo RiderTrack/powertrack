@@ -1,6 +1,6 @@
 import { leer, guardar } from '@/core/storage/almacenamiento'
 import { esNativo } from '@/core/natives/plataforma'
-import { mantenerVentanaNativa } from '@/core/natives/vigilante'
+import { activarSiempreNativo, mantenerVentanaNativa } from '@/core/natives/vigilante'
 import type { EstadoPantalla, ModoPantalla } from '@/types'
 import { ESTADO_PANTALLA_POR_DEFECTO } from '@/types'
 
@@ -157,6 +157,11 @@ class GestorPantalla {
 
   async fijarModo(modo: ModoPantalla): Promise<void> {
     this.limpiarTimers()
+    // v1.0.7 — si dejamos el modo «siempre»: apagar el servicio de
+    // wake lock sostenido (se detiene del todo si no hay apps elegidas).
+    if (esNativo() && this.estado.modo === 'siempre' && modo !== 'siempre') {
+      await activarSiempreNativo(false)
+    }
     this.estado.modo = modo
     this.estado.minutosRestantes = null
     this.estado.finTemporizador = null
@@ -168,7 +173,11 @@ class GestorPantalla {
         break
       }
       case 'siempre': {
-        await this.pedir('siempre (app en primer plano)')
+        // v1.0.7 — APK: servicio NATIVO con wake lock sostenido
+        // (mismo mecanismo que Wakey: funciona incluso con la app
+        // en segundo plano) + flag de ventana como respaldo.
+        if (esNativo()) await activarSiempreNativo(true)
+        await this.pedir('siempre — pantalla encendida (nativo)')
         break
       }
       case 'cargando': {
