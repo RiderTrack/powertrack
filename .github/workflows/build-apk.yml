@@ -222,6 +222,7 @@ jobs:
           cat > "$JAVA_DIR/VigilanteService.java" <<'EOF'
           package com.ridertrack.powertrack;
 
+          import android.app.ActivityManager;
           import android.app.Notification;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
@@ -238,7 +239,9 @@ jobs:
           import android.os.IBinder;
           import android.os.Looper;
           import android.os.PowerManager;
+          import android.os.Process;
           import java.util.HashSet;
+          import java.util.List;
           import java.util.Set;
 
           /**
@@ -266,6 +269,11 @@ jobs:
             private final Handler handler = new Handler(Looper.getMainLooper());
             private PowerManager.WakeLock wakeLock;
             private final Set<String> elegidas = new HashSet<String>();
+            // v1.0.6 — memoria de la última app vista en primer plano:
+            // queryEvents solo devuelve los últimos segundos, así que si
+            // Termux lleva abierta un rato no hay evento nuevo y sin esta
+            // memoria el vigilante "no veía" la app.
+            private String ultimaAppVista = null;
 
             private final Runnable ticker = new Runnable() {
               @Override
@@ -299,6 +307,10 @@ jobs:
               }
               arrancarEnPrimerPlano();
               corriendo = true;
+              // v1.0.6 — siembrar la memoria con la app que YA está en
+              // primer plano (cobertura de los últimos 2 h): así el
+              // vigilante arranca sabiendo qué app se está usando.
+              ultimaAppVista = leerUltimaApp(7200000L);
               handler.removeCallbacks(ticker);
               handler.post(ticker);
               return START_STICKY;
@@ -325,15 +337,42 @@ jobs:
             }
 
             private void revisar() {
-              String actual = appEnPrimerPlano();
-              if (actual == null) return;
-              boolean mantener = elegidas.contains(actual);
+              // v1.0.6 — PowerTrack en primer plano también cuenta (sin
+              // permiso de uso): así el modo "Siempre" funciona en el APK.
+              boolean propia = propiaEnPrimerPlano();
+              boolean mantener = propia;
+              String actual = null;
+              if (!mantener) {
+                actual = appEnPrimerPlano();
+                mantener = actual != null && elegidas.contains(actual);
+              }
               if (mantener && wakeLock == null) {
                 adquirir();
               } else if (!mantener && wakeLock != null) {
                 soltar();
               }
-              cuidando = mantener ? actual : "";
+              if (propia) {
+                cuidando = getPackageName();
+              } else {
+                cuidando = mantener && actual != null ? actual : "";
+              }
+            }
+
+            /** ¿La propia PowerTrack está en primer plano? Sin permisos. */
+            private boolean propiaEnPrimerPlano() {
+              try {
+                ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                if (am == null) return false;
+                List<ActivityManager.RunningAppProcessInfo> lista = am.getRunningAppProcesses();
+                if (lista == null) return false;
+                int mio = Process.myPid();
+                for (ActivityManager.RunningAppProcessInfo p : lista) {
+                  if (p.pid == mio) {
+                    return p.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+                  }
+                }
+              } catch (Throwable ignored) { }
+              return false;
             }
 
             @SuppressWarnings("deprecation")
@@ -366,11 +405,22 @@ jobs:
 
             @SuppressWarnings("deprecation")
             private String appEnPrimerPlano() {
+              // v1.0.6 — eventos de los últimos 10 s + memoria: si no hubo
+              // cambio reciente, la app que sigue en primer plano es la
+              // última vista (queryEvents no repite el evento cada segundo).
+              String fresco = leerUltimaApp(10000L);
+              if (fresco != null) ultimaAppVista = fresco;
+              return ultimaAppVista;
+            }
+
+            /** Última app que pasó a primer plano en la ventana dada (ms hacia atrás). */
+            @SuppressWarnings("deprecation")
+            private String leerUltimaApp(long ventanaMs) {
               try {
                 UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
                 if (usm == null) return null;
                 long ahora = System.currentTimeMillis();
-                UsageEvents eventos = usm.queryEvents(ahora - 10000L, ahora);
+                UsageEvents eventos = usm.queryEvents(ahora - ventanaMs, ahora);
                 if (eventos == null) return null;
                 UsageEvents.Event ev = new UsageEvents.Event();
                 String ultima = null;
@@ -624,6 +674,39 @@ jobs:
                 call.resolve(r);
               } catch (Throwable t) {
                 call.reject("no-pude-listar-las-apps");
+              }
+            }
+
+            /**
+             * v1.0.6 — FLAG_KEEP_SCREEN_ON en la ventana de PowerTrack:
+             * mantiene la pantalla encendida mientras la app esté visible,
+             * SIN permisos y sin servicio. Es el reemplazo de la Wake Lock
+             * API (que la WebView de Android no soporta).
+             */
+            @PluginMethod
+            public void mantenerVentana(PluginCall call) {
+              try {
+                boolean mantener = Boolean.TRUE.equals(call.getBoolean("mantener", Boolean.TRUE));
+                final android.app.Activity actividad = getActivity();
+                if (actividad != null) {
+                  actividad.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                      try {
+                        android.view.Window ventana = actividad.getWindow();
+                        if (ventana == null) return;
+                        if (mantener) {
+                          ventana.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        } else {
+                          ventana.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        }
+                      } catch (Throwable ignored) { }
+                    }
+                  });
+                }
+                call.resolve();
+              } catch (Throwable t) {
+                call.reject("no-pude-fijar-el-flag");
               }
             }
           }
@@ -988,7 +1071,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. v1.0.3: actualización 100% in-app (descarga con barra de progreso + instalador directo, sin navegador). v1.0.4: 📱 PANTALLA ENCENDIDA mientras Termux o las apps que elijas estén en primer plano — activá «Apps en primer plano» en la pestaña Pantalla (pide permiso de uso una sola vez y se rearma al reiniciar el teléfono). v1.0.5: 🔔 RECORDATORIO DE LECTURA — pestaña Luz → «Recordatorio de lectura»: elegí la hora y PowerTrack te avisa TODOS los días para que no se te pase anotar el medidor; suena aunque la app esté cerrada y se rearma al reiniciar el teléfono (con botón «Probar aviso» para verificarlo)."
+          NOTAS="⚡ PowerTrack v${VERSION} (build ${{ github.run_number }}). Instalá ENCIMA de la versión anterior — misma firma, versionCode incremental: Android actualiza sin desinstalar. v1.0.3: actualización 100% in-app (descarga con barra de progreso + instalador directo, sin navegador). v1.0.4: 📱 PANTALLA ENCENDIDA mientras Termux o las apps que elijas estén en primer plano — activá «Apps en primer plano» en la pestaña Pantalla (pide permiso de uso una sola vez y se rearma al reiniciar el teléfono). v1.0.5: 🔔 RECORDATORIO DE LECTURA — pestaña Luz → «Recordatorio de lectura»: elegí la hora y PowerTrack te avisa TODOS los días para que no se te pase anotar el medidor; suena aunque la app esté cerrada y se rearma al reiniciar el teléfono (con botón «Probar aviso» para verificarlo). v1.0.6: 🛠️ FIX DEL MODO «SIEMPRE» — ahora es NATIVO (FLAG_KEEP_SCREEN_ON) y funciona en el APK (la WebView no soporta la Wake Lock API, por eso antes se apagaba a los 15 s); el vigilante ahora también cuida PowerTrack aunque falte el permiso de uso y detecta mejor qué app está en primer plano (Termux abierta hace rato)."
           gh release create "build-${{ github.run_number }}" PowerTrack.apk \
             --title "PowerTrack v${VERSION} · build ${{ github.run_number }}" \
             --notes "$NOTAS" \

@@ -29,6 +29,8 @@ interface PantallaVigilantePlugin {
   detener(): Promise<void>
   estado(): Promise<EstadoVigilante>
   listarApps(): Promise<{ apps: AppInstalada[] }>
+  /** v1.0.6 — FLAG_KEEP_SCREEN_ON en la ventana de PowerTrack (sin permisos). */
+  mantenerVentana(opciones: { mantener: boolean }): Promise<void>
 }
 
 const plugin = registerPlugin<PantallaVigilantePlugin>('PantallaVigilante')
@@ -95,5 +97,22 @@ export async function listarAppsInstaladas(): Promise<AppInstalada[]> {
     return [...apps].sort((a, b) => a.nombre.localeCompare(b.nombre))
   } catch {
     return []
+  }
+}
+
+/**
+ * v1.0.6 — Mantiene encendida la pantalla mientras la VENTANA de
+ * PowerTrack esté visible (FLAG_KEEP_SCREEN_ON nativo). Es el
+ * reemplazo de la Wake Lock API, que la WebView de Android no
+ * soporta: no pide ningún permiso y no gasta batería cuando la
+ * app pasa a segundo plano (el flag solo actúa con la ventana visible).
+ */
+export async function mantenerVentanaNativa(mantener: boolean): Promise<boolean> {
+  if (!esNativo()) return false
+  try {
+    await plugin.mantenerVentana({ mantener })
+    return true
+  } catch {
+    return false
   }
 }

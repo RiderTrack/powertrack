@@ -1,4 +1,6 @@
 import { leer, guardar } from '@/core/storage/almacenamiento'
+import { esNativo } from '@/core/natives/plataforma'
+import { mantenerVentanaNativa } from '@/core/natives/vigilante'
 import type { EstadoPantalla, ModoPantalla } from '@/types'
 import { ESTADO_PANTALLA_POR_DEFECTO } from '@/types'
 
@@ -71,6 +73,9 @@ class GestorPantalla {
 
   constructor() {
     if (typeof document === 'undefined') return
+    // v1.0.6: en el APK la pantalla la cuida el nativo (FLAG_KEEP_SCREEN_ON
+    // + VigilanteService), aunque la WebView no traiga la Wake Lock API.
+    if (esNativo()) this.estado.soporte = true
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         // Volvió a primer plano → el sistema liberó el lock al
@@ -97,6 +102,18 @@ class GestorPantalla {
   // ── Bloqueo ──────────────────────────────────────────────
 
   private async pedir(motivo: string): Promise<void> {
+    // v1.0.6 — APK: la WebView de Android NO soporta la Wake Lock API
+    // (por eso el modo "Siempre" no hacía nada). El nativo pone
+    // FLAG_KEEP_SCREEN_ON en la ventana de PowerTrack: cero permisos.
+    if (esNativo()) {
+      const ok = await mantenerVentanaNativa(true)
+      if (ok) {
+        this.estado.activo = true
+        this.estado.motivo = motivo
+        this.emitir()
+        return
+      }
+    }
     if (!this.estado.soporte) return
     try {
       const nav = navigator as Navigator & {
@@ -124,6 +141,13 @@ class GestorPantalla {
       /* ya estaba liberado */
     }
     this.sentinel = null
+    if (esNativo()) {
+      try {
+        await mantenerVentanaNativa(false)
+      } catch {
+        /* sin puente nativo */
+      }
+    }
     this.estado.activo = false
     this.estado.motivo = ''
     this.emitir()

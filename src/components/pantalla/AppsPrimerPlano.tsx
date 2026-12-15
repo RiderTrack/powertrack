@@ -38,6 +38,7 @@ export function AppsPrimerPlano() {
   const [activado, setActivado] = useState(() => leer<boolean>(CLAVE_ACTIVO, false))
   const [elegidas, setElegidas] = useState<AppInstalada[]>(() => leer<AppInstalada[]>(CLAVE_APPS, []))
   const [permiso, setPermiso] = useState<boolean | null>(null)
+  const [corriendo, setCorriendo] = useState(false)
   const [vigilando, setVigilando] = useState(false)
   const [cuidando, setCuidando] = useState('')
   const [pickerAbierto, setPickerAbierto] = useState(false)
@@ -51,6 +52,7 @@ export function AppsPrimerPlano() {
     void permisoUso().then(setPermiso)
     void estadoVigilante().then((e) => {
       if (e) {
+        setCorriendo(e.corriendo)
         setVigilando(e.vigilando)
         setCuidando(e.cuidando)
       }
@@ -63,6 +65,7 @@ export function AppsPrimerPlano() {
     const t = window.setInterval(() => {
       void estadoVigilante().then((e) => {
         if (e) {
+          setCorriendo(e.corriendo)
           setVigilando(e.vigilando)
           setCuidando(e.cuidando)
         }
@@ -83,21 +86,24 @@ export function AppsPrimerPlano() {
     return () => document.removeEventListener('visibilitychange', alVolver)
   }, [nativo, permiso])
 
-  // permiso concedido / app reabierta / apps cambiadas →
-  // arranca o re-configura el servicio (en caliente) si toca
+  // activado / app reabierta / apps cambiadas → arranca o
+  // re-configura el servicio (en caliente). v1.0.6: arranca AUNQUE
+  // falte el permiso de uso — así la pantalla de PowerTrack mismo
+  // queda cuidada; el permiso solo hace falta para OTRAS apps.
   useEffect(() => {
-    if (!nativo || permiso !== true || !activado || elegidas.length === 0) return
+    if (!nativo || !activado || elegidas.length === 0) return
     void (async () => {
       const ok = await iniciarVigilante(elegidas.map((a) => a.paquete))
       if (ok) {
         const e = await estadoVigilante()
         if (e) {
+          setCorriendo(e.corriendo)
           setVigilando(e.vigilando)
           setCuidando(e.cuidando)
         }
       }
     })()
-  }, [nativo, permiso, activado, elegidas])
+  }, [nativo, activado, elegidas])
 
   async function toggleVigilante() {
     vibrar()
@@ -118,7 +124,7 @@ export function AppsPrimerPlano() {
     setActivado(true)
     guardar(CLAVE_ACTIVO, true)
     if (permiso === false) {
-      mostrar('Activado — falta dar el permiso de uso (una sola vez)', 'info', 4000)
+      mostrar('Vigilante activo — para cuidar otras apps (ej.: Termux) dá el permiso de uso', 'info', 4500)
       return
     }
     mostrar('Vigilante activo: pantalla encendida mientras uses esas apps', 'ok', 3200)
@@ -160,6 +166,7 @@ export function AppsPrimerPlano() {
 
   const nombreCuidando = useMemo(() => {
     if (!cuidando) return ''
+    if (cuidando === APP.id) return 'PowerTrack'
     const encontrada = elegidas.find((a) => a.paquete === cuidando)
     return encontrada ? encontrada.nombre : cuidando
   }, [cuidando, elegidas])
@@ -167,11 +174,12 @@ export function AppsPrimerPlano() {
   const estadoTexto = useMemo(() => {
     if (!nativo) return 'Solo disponible en la app Android (APK)'
     if (!activado) return 'Apagado'
-    if (permiso === false) return 'Falta el permiso de uso — tocá "Dar permiso"'
+    if (!corriendo) return 'Reiniciando el vigilante…'
     if (vigilando && nombreCuidando) return `Cuidando pantalla · ${nombreCuidando}`
     if (vigilando) return 'Cuidando pantalla'
+    if (permiso === false) return 'Cuidando PowerTrack · falta permiso para otras apps'
     return 'Vigilando — abrí una app elegida y la pantalla no se apaga'
-  }, [nativo, activado, permiso, vigilando, nombreCuidando])
+  }, [nativo, activado, corriendo, permiso, vigilando, nombreCuidando])
 
   const filtradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
@@ -189,8 +197,8 @@ export function AppsPrimerPlano() {
             <Smartphone className="h-4 w-4 text-acento" /> Apps en primer plano
           </h2>
           <p className="mt-0.5 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-            Vigilante <b>nativo</b>: la pantalla queda encendida mientras <b>Termux</b> (o las apps que elijas) esté en
-            uso — aunque PowerTrack esté cerrada.
+            Vigilante <b>nativo</b>: la pantalla queda encendida mientras <b>PowerTrack</b> o las apps que elijas
+            (ej. <b>Termux</b>) estén en uso — aunque la app esté cerrada.
           </p>
         </div>
         <button
@@ -263,8 +271,9 @@ export function AppsPrimerPlano() {
           <div className="flex items-start gap-2">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              Android pide otorgar a PowerTrack el <b>acceso de uso de apps</b> — <b>una sola vez</b>. Sin eso el
-              vigilante no puede ver qué app está abierta.
+              <b>PowerTrack ya está cuidando su propia pantalla.</b> Para que también cuide <b>Termux</b> y otras apps,
+              Android pide otorgar el <b>acceso de uso de apps</b> — <b>una sola vez</b>. Sin eso no puede ver qué app
+              está abierta.
             </p>
           </div>
           <Boton variante="primario" tamano="sm" className="mt-2 w-full" onClick={() => void pedirPermiso()}>
