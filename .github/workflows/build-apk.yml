@@ -526,7 +526,7 @@ jobs:
                 UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
                 if (usm == null) return null;
                 long ahora = System.currentTimeMillis();
-                List<UsageStats> lista = usm.queryUsageStats(ahora - 120000L, ahora);
+                List<UsageStats> lista = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, ahora - 3600000L, ahora);
                 if (lista == null || lista.isEmpty()) return null;
                 String mejor = null;
                 long mejorTiempo = 0L;
