@@ -22,6 +22,14 @@ export interface EstadoVigilante {
   cuidando: string
   /** v1.0.7 — el servicio sostiene el wake lock en modo «siempre» (como Wakey). */
   siempre: boolean
+  /** v1.0.9 — opción «mientras carga» activa en el servicio. */
+  carga?: boolean
+  /** v1.0.9 — ¿está enchufado al cargador ahora? */
+  cargando?: boolean
+  /** v1.0.9 — última app vista en primer plano (diagnóstico en vivo). */
+  ultima?: string
+  /** v1.0.9 — ¿tiene el permiso de uso (para vigilar otras apps)? */
+  permisoUso?: boolean
   /** v1.0.8 — burbujita «ON» flotando ahora mismo (sostiene la pantalla desde afuera). */
   burbuja?: boolean
   /** v1.0.8 — ¿concedió el permiso «mostrar sobre otras apps»? */
@@ -39,6 +47,8 @@ interface PantallaVigilantePlugin {
   mantenerVentana(opciones: { mantener: boolean }): Promise<void>
   /** v1.0.7 — modo SIEMPRE: wake lock sostenido por el servicio (mecanismo de Wakey). */
   siempre(opciones: { activar: boolean }): Promise<void>
+  /** v1.0.9 — opción MIENTRAS CARGA: pantalla encendida mientras esté enchufada. */
+  carga(opciones: { activar: boolean }): Promise<void>
   /** v1.0.8 — ¿tiene el permiso «mostrar sobre otras apps» (para la burbujita)? */
   permisoEncima(): Promise<{ concedido: boolean }>
   /** v1.0.8 — abre el ajuste «Mostrar sobre otras apps» (una sola vez). */
@@ -140,6 +150,23 @@ export async function mantenerVentanaNativa(mantener: boolean): Promise<boolean>
   if (!esNativo()) return false
   try {
     await plugin.mantenerVentana({ mantener })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * v1.0.9 — OPCIÓN «MIENTRAS CARGA» (como las apps pro): el servicio
+ * nativo mantiene la pantalla encendida SOLO mientras esté enchufada
+ * al cargador, con cualquier app abierta — se apaga sola al
+ * desenchufar y se rearma al volver a enchufar. Combinable con
+ * «Siempre» y «Apps en primer plano».
+ */
+export async function activarCargaNativa(activar: boolean): Promise<boolean> {
+  if (!esNativo()) return false
+  try {
+    await plugin.carga({ activar })
     return true
   } catch {
     return false

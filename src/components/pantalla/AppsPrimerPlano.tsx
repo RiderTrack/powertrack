@@ -42,6 +42,8 @@ export function AppsPrimerPlano() {
   const [vigilando, setVigilando] = useState(false)
   const [cuidando, setCuidando] = useState('')
   const [burbuja, setBurbuja] = useState(false)
+  const [ultima, setUltima] = useState('')
+  const [permisoUsoSvc, setPermisoUsoSvc] = useState<boolean | null>(null)
   const [pickerAbierto, setPickerAbierto] = useState(false)
   const [apps, setApps] = useState<AppInstalada[]>([])
   const [cargandoLista, setCargandoLista] = useState(false)
@@ -57,6 +59,8 @@ export function AppsPrimerPlano() {
         setVigilando(e.vigilando)
         setCuidando(e.cuidando)
         setBurbuja(e.burbuja === true)
+        setUltima(e.ultima ?? '')
+        setPermisoUsoSvc(e.permisoUso ?? null)
       }
     })
   }, [nativo])
@@ -71,6 +75,8 @@ export function AppsPrimerPlano() {
           setVigilando(e.vigilando)
           setCuidando(e.cuidando)
           setBurbuja(e.burbuja === true)
+          setUltima(e.ultima ?? '')
+          setPermisoUsoSvc(e.permisoUso ?? null)
         }
       })
     }, 4000)
@@ -170,9 +176,17 @@ export function AppsPrimerPlano() {
   const nombreCuidando = useMemo(() => {
     if (!cuidando) return ''
     if (cuidando === APP.id) return 'PowerTrack'
+    if (cuidando === 'cargador') return 'cargador 🔌'
     const encontrada = elegidas.find((a) => a.paquete === cuidando)
     return encontrada ? encontrada.nombre : cuidando
   }, [cuidando, elegidas])
+
+  const nombreUltima = useMemo(() => {
+    if (!ultima) return ''
+    if (ultima === APP.id) return 'PowerTrack'
+    const encontrada = elegidas.find((a) => a.paquete === ultima)
+    return encontrada ? encontrada.nombre : ultima
+  }, [ultima, elegidas])
 
   const estadoTexto = useMemo(() => {
     if (!nativo) return 'Solo disponible en la app Android (APK)'
@@ -181,9 +195,10 @@ export function AppsPrimerPlano() {
     if (burbuja) return 'Cuidando pantalla · burbujita 🟢 ON sobre la app en uso'
     if (vigilando && nombreCuidando) return `Cuidando pantalla · ${nombreCuidando}`
     if (vigilando) return 'Cuidando pantalla'
-    if (permiso === false) return 'Cuidando PowerTrack · falta permiso para otras apps'
+    if (permiso === false || permisoUsoSvc === false) return 'Cuidando PowerTrack · falta permiso para otras apps'
+    if (nombreUltima) return `Viendo: ${nombreUltima} — no está en tu lista`
     return 'Vigilando — abrí una app elegida y la pantalla no se apaga'
-  }, [nativo, activado, corriendo, permiso, vigilando, burbuja, nombreCuidando])
+  }, [nativo, activado, corriendo, permiso, permisoUsoSvc, vigilando, burbuja, nombreCuidando, nombreUltima])
 
   const filtradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
@@ -202,8 +217,9 @@ export function AppsPrimerPlano() {
           </h2>
           <p className="mt-0.5 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
             Vigilante <b>nativo</b>: la pantalla queda encendida mientras <b>PowerTrack</b> o las apps que elijas
-            (ej. <b>Termux</b>) estén en uso — aunque la app esté cerrada. Con el permiso de la burbujita, una
-            <b> bolita verde «ON»</b> flota sobre la app en uso y la pantalla <b>no se apaga</b>.
+            (ej. <b>Termux</b>) estén en uso — aunque la app esté cerrada. <b>Se combina con «Siempre» y «Mientras
+            carga»</b>. Con el permiso de la burbujita, una <b>bolita verde «ON»</b> flota sobre la app en uso y la
+            pantalla <b>no se apaga</b>.
           </p>
         </div>
         <button

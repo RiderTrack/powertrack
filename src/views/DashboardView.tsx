@@ -86,8 +86,12 @@ export function DashboardView({ irA }: { irA: (p: PestannaId) => void }) {
         <KPI
           icono={<MonitorSmartphone className="h-4 w-4" />}
           etiqueta="Pantalla"
-          valor={e.activo ? 'Sostenida' : e.modo === 'apagado' ? 'Libre' : 'En espera'}
-          detalle={`modo: ${e.modo}${e.vela ? ' · vela' : ''}`}
+          valor={e.activo ? 'Sostenida' : gestorPantalla.algunaOpcion() ? 'En espera' : 'Libre'}
+          detalle={`${
+            [e.siempre && 'siempre', e.carga && 'carga', e.temporizador && 'temporizador', e.bluetooth && 'bluetooth']
+              .filter(Boolean)
+              .join(' + ') || 'sin opciones'
+          }${e.vela ? ' · vela' : ''}`}
         />
         <KPI
           icono={<CalendarClock className="h-4 w-4" />}
@@ -111,8 +115,8 @@ export function DashboardView({ irA }: { irA: (p: PestannaId) => void }) {
             variante="secundario"
             icono={<MonitorSmartphone className="h-4 w-4" />}
             onClick={() => {
-              if (!e.activo && e.modo === 'apagado') {
-                void gestorPantalla.fijarModo('cargando')
+              if (!e.siempre && !e.carga && !e.temporizador && !e.bluetooth) {
+                void gestorPantalla.fijarOpcion('carga', true)
                 mostrar('Manteniendo pantalla mientras cargue', 'ok')
               }
               irA('pantalla')

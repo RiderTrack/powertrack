@@ -62,10 +62,18 @@ export interface Tarifa {
 
 // ── 🖥️ PANTALLA: wake lock ───────────────────────────────
 
-export type ModoPantalla = 'apagado' | 'siempre' | 'cargando' | 'bluetooth' | 'temporizador'
+/** Opciones de pantalla independientes (v1.0.9, como las apps pro). */
+export type OpcionPantalla = 'siempre' | 'carga' | 'bluetooth' | 'temporizador'
 
 export interface EstadoPantalla {
-  modo: ModoPantalla
+  /** Pantalla encendida TODO el tiempo (nativo en el APK). */
+  siempre: boolean
+  /** Encendida solo mientras esté enchufada al cargador. */
+  carga: boolean
+  /** Encendida mientras haya Bluetooth disponible (web, experimental). */
+  bluetooth: boolean
+  /** Encendida durante N minutos con cuenta regresiva. */
+  temporizador: boolean
   /** Duración del temporizador (minutos). */
   minutos: number
   /** Modo vela: capa oscura que atenúa sin soltar el wake lock. */
@@ -73,7 +81,10 @@ export interface EstadoPantalla {
 }
 
 export const ESTADO_PANTALLA_POR_DEFECTO: EstadoPantalla = {
-  modo: 'apagado',
+  siempre: false,
+  carga: false,
+  bluetooth: false,
+  temporizador: false,
   minutos: 60,
   vela: false,
 }
